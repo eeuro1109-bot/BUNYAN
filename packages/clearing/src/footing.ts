@@ -11,6 +11,12 @@ export const stratum = () => ({
   group: "",
 });
 export const footing = (id: string) => ({
+  closed: false,
+  variable: false,
+  midpoint: false,
+  varyingWidth: false,
+  ends: true,
+  midpoints: "",
   id,
   count: "",
   length: "",
@@ -74,7 +80,7 @@ function slope(s: string) {
   check(p.length === 2, "اكتب الميل H:V", "Enter slope as H:V");
   return offset(p[0]!).div(positive(p[1]!));
 }
-function model(f: Footing, mapped: boolean) {
+export function model(f: Footing, mapped: boolean) {
   const count = positive(f.count);
   check(
     count.isInteger() && count.lte(1000000),
@@ -406,7 +412,7 @@ export function excavate(
   };
 }
 export function excavationHaul(
-  data: ReturnType<typeof excavate>,
+  data: Pick<ReturnType<typeof excavate>, "layers" | "loose" | "tons">,
   truck: ReturnType<typeof soilTruck>,
 ) {
   check(

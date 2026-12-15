@@ -13,6 +13,11 @@ import {
 } from "@bunyan/ui";
 export const routes = [
   {
+    path: "/takeoff/strip",
+    label: ["حفريات الأسس الشريطية", "Strip footing excavation"],
+    icon: Calculator,
+  },
+  {
     path: "/takeoff/footings",
     label: ["حفريات الأسس المنفصلة", "Isolated footing excavation"],
     icon: Calculator,

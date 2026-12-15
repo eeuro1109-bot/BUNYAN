@@ -101,7 +101,7 @@ export default function Topsoil({ t }: { t: T }) {
   const [s, render] = useState(draft),
     [tab, select] = useState(0),
     [message, notify] = useState("");
-  const { lines, soilLines, footingLines } = useSheet();
+  const { lines, soilLines, footingLines, stripLines } = useSheet();
   function change(patch: Partial<Sheet>) {
     const revised =
       patch.zones || patch.swell !== undefined || patch.confirmed !== undefined;
@@ -206,7 +206,9 @@ export default function Topsoil({ t }: { t: T }) {
         line,
         [],
         false,
-        [...lines, ...soilLines, ...footingLines].map((l) => l.id),
+        [...lines, ...soilLines, ...footingLines, ...stripLines].map(
+          (l) => l.id,
+        ),
       );
       return {
         ...item,

@@ -235,7 +235,7 @@ export function Payment({ t, summary }: { t: T; summary: Summary }) {
           l,
           s.lines,
           included,
-          [...s.soilLines, ...s.footingLines].map((x) => x.id),
+          [...s.soilLines, ...s.footingLines, ...s.stripLines].map((x) => x.id),
         ),
       t,
     );
@@ -345,7 +345,7 @@ export function Payment({ t, summary }: { t: T; summary: Summary }) {
   );
 }
 export function Boq({ t }: { t: T }) {
-  const { lines, soilLines, footingLines } = useSheet();
+  const { lines, soilLines, footingLines, stripLines } = useSheet();
   return (
     <Card className="card scBody">
       <h2>{t("الأعمال الترابية", "Earthworks")}</h2>
@@ -356,6 +356,7 @@ export function Boq({ t }: { t: T }) {
         )}
       </p>
       {[
+        [stripLines, t("حفريات الأسس الشريطية", "Strip footing excavation")],
         [soilLines, t("إزالة التربة السطحية", "Topsoil stripping")],
         [
           footingLines,
@@ -392,6 +393,9 @@ export function Boq({ t }: { t: T }) {
             </div>
           ),
       )}
+      <a href="#/takeoff/strip">
+        {t("حفريات الأسس الشريطية", "Strip footing excavation")}
+      </a>
       <a href="#/takeoff/footings">
         {t("حفريات الأسس المنفصلة", "Isolated footing excavation")}
       </a>
@@ -425,7 +429,8 @@ export function Boq({ t }: { t: T }) {
         />
       ) : (
         !soilLines.length &&
-        !footingLines.length && (
+        !footingLines.length &&
+        !stripLines.length && (
           <p>
             {t(
               "لا توجد كميات مقبولة منقولة بعد",

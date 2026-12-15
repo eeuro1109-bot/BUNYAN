@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { Button, Card } from "@bunyan/ui";
 import {
   footing,
+  stripFootings,
+  type Prior,
   stratum,
   excavate,
   excavationHaul,
@@ -16,6 +18,7 @@ import {
 import { Field, Table, tick } from "./controls.tsx";
 import { useSheet, set, blank, attempt, show as f, type T } from "./state.ts";
 import "./style.css";
+import { Stations, StripViews } from "./StripViews.tsx";
 
 type Model = ReturnType<typeof excavate>["models"][number];
 const dim = (b: Num[], i = 0) => b[i]!.add(b[i + 1]!);
@@ -130,7 +133,7 @@ function Views({ m, t }: { m: Model; t: T }) {
 
 let seq = 1;
 const newLine = () => ({ ...blank, unit: "m3" });
-let draft = {
+const initial = {
   forms: [footing("F01")],
   mapped: false,
   confirmed: false,
@@ -146,20 +149,32 @@ let draft = {
   clause: "",
   status: "review",
 };
-type Draft = typeof draft;
-export default function Footings({ t }: { t: T }) {
-  const [s, render] = useState(draft),
+type Draft = typeof initial;
+const drafts = {
+  isolated: initial,
+  strip: { ...initial, mapped: true, forms: [footing("S01")] },
+};
+export default function Footings({
+  t,
+  strip = false,
+}: {
+  t: T;
+  strip?: boolean;
+}) {
+  const kind = strip ? "strip" : "isolated";
+  const [s, render] = useState(drafts[kind]),
     [tab, select] = useState(0),
     [message, msg] = useState("");
-  const { lines, soilLines, footingLines } = useSheet();
+  const { lines, soilLines, footingLines, stripLines } = useSheet();
   const { forms, mapped, line } = s;
   function change(p: Partial<Draft>) {
-    draft = { ...s, ...p };
+    const draft = { ...s, ...p };
     if (p.forms || p.mapped !== undefined) {
       draft.confirmed = false;
       draft.actual = "";
       draft.line = newLine();
     }
+    drafts[kind] = draft;
     render(draft);
     msg("");
   }
@@ -175,9 +190,13 @@ export default function Footings({ t }: { t: T }) {
           "استبعد سماكة التربة السطحية المنقولة مسبقاً",
           "Exclude previously billed topsoil",
         );
+        if (strip) {
+          const prior = footingLines.map((l) => JSON.parse(l.audit) as Prior);
+          return stripFootings(forms, mapped, s.confirmed, prior);
+        }
         return excavate(forms, mapped, s.confirmed);
       }, t),
-    [forms, mapped, s.confirmed, t, soilLines],
+    [forms, mapped, s.confirmed, t, soilLines, strip, footingLines],
   );
   const a = calc.value;
   const haul = attempt(
@@ -233,7 +252,7 @@ export default function Footings({ t }: { t: T }) {
   function transfer() {
     const result = attempt(() => {
       requireValue(
-        a && !actual.error,
+        a && a.bank.gt(0) && !actual.error,
         "أكمل بيانات الحفر",
         "Complete excavation inputs",
       );
@@ -250,15 +269,33 @@ export default function Footings({ t }: { t: T }) {
         );
       const zones = forms.map((v) => v.id);
       requireValue(
-        !footingLines.some((l) => l.zones.some((id) => zones.includes(id))),
+        !(strip ? stripLines : footingLines).some((l) =>
+          l.zones.some((id) => zones.includes(id)),
+        ),
         "منطقة منقولة مسبقاً",
         "Zone already billed",
       );
+      if (!strip && stripLines.length) {
+        for (const l of stripLines) {
+          const prior = JSON.parse(l.audit) as Prior;
+          requireValue(
+            mapped && prior.mapped
+              ? stripFootings(prior.forms, true, false, [
+                  { forms, mapped },
+                ]).isolatedCut.isZero()
+              : s.confirmed,
+            "يوجد تداخل مع حفر شريطي منقول أو لم تؤكد الانفصال",
+            "Overlap with billed strip or separation not confirmed",
+          );
+        }
+      }
       const item = approve(
         line,
         [],
         false,
-        [...lines, ...soilLines, ...footingLines].map((x) => x.id),
+        [...lines, ...soilLines, ...footingLines, ...stripLines].map(
+          (x) => x.id,
+        ),
       );
       if (s.actual && line.unit === "m3")
         requireValue(
@@ -269,14 +306,30 @@ export default function Footings({ t }: { t: T }) {
       return { ...item, zones, basis: line.unit, audit: JSON.stringify(s) };
     }, t);
     if (!result.value) return msg(result.error);
-    set({ footingLines: [...footingLines, result.value] });
+    set(
+      strip
+        ? { stripLines: [...stripLines, result.value] }
+        : { footingLines: [...footingLines, result.value] },
+    );
     msg(t("نُقلت الكمية المقبولة", "Accepted quantity transferred"));
   }
   const stats: [string, Num | null | undefined, string][] = [
-    [t("النظري بلا عمل أو ميل", "Theoretical core"), a?.core, "m³"],
-    [t("مساحات العمل", "Working space"), a?.work, "m³"],
+    [
+      t("النظري بلا عمل أو ميل", "Theoretical core"),
+      a && "core" in a ? a.core : null,
+      "m³",
+    ],
+    [
+      t("مساحات العمل", "Working space"),
+      a && "work" in a ? a.work : null,
+      "m³",
+    ],
     [t("الحجم الطبيعي الموحّد", "Net bank volume"), a?.bank, "m³"],
-    [t("الميول والدرجات", "Slopes and steps"), a?.slopes, "m³"],
+    [
+      t("الميول والدرجات", "Slopes and steps"),
+      a && "slopes" in a ? a.slopes : null,
+      "m³",
+    ],
     [t("التداخل المستبعد", "Overlap removed"), a?.overlap, "m³"],
     [kinds.soil, a?.soil, "m³"],
     [kinds.rock, a?.rock, "m³"],
@@ -291,11 +344,30 @@ export default function Footings({ t }: { t: T }) {
     [t("النقلات", "Trips"), haul.value?.trips, ""],
     [t("المسافة المحملة", "Loaded distance"), haul.value?.km, "km"],
   ];
+  if (strip) {
+    const d = a && "legs" in a ? a : null;
+    stats.splice(
+      0,
+      5,
+      [t("الإجمالي", "Gross"), d?.raw, "m³"],
+      [t("تقاطع المسارات", "Route overlap"), d?.shared, "m³"],
+      [t("الحجم الطبيعي الصافي", "Net bank volume"), d?.bank, "m³"],
+      [t("خصم الأسس المنفصلة", "Isolated deductions"), d?.isolatedCut, "m³"],
+      [t("الجوانب المكشوفة", "Exposed sides"), d?.sides, "m²"],
+      [t("النهايات المكشوفة", "Exposed ends"), d?.ends, "m²"],
+      [t("تربة يدوية", "Manual soil"), d?.manual, "m³"],
+      [t("تربة ميكانيكية", "Mechanical soil"), d?.machine, "m³"],
+    );
+  }
   return (
     <div className="sc">
       <div className="scTitle">
         <span>02 · {t("الأعمال الترابية", "Earthworks")}</span>
-        <h2>{t("حفريات الأسس المنفصلة", "Isolated footing excavation")}</h2>
+        <h2>
+          {strip
+            ? t("حفريات الأسس الشريطية", "Strip footing excavation")
+            : t("حفريات الأسس المنفصلة", "Isolated footing excavation")}
+        </h2>
         <p>
           {t(
             "الحصر لا يحدد سلامة الميول أو التدعيم. استخدم المخططات المعتمدة. تُفقد البيانات بإعادة التحميل.",
@@ -307,7 +379,7 @@ export default function Footings({ t }: { t: T }) {
         <Card className="card scBody">
           <div className="scTabs">
             {[
-              t("الأسس", "Footings"),
+              strip ? t("المسارات", "Routes") : t("الأسس", "Footings"),
               t("الطبقات والنقل", "Layers & haulage"),
               t("الرسومات والحصر", "Drawings & quantities"),
               t("العقد والكيل", "Contract & BOQ"),
@@ -337,7 +409,15 @@ export default function Footings({ t }: { t: T }) {
                   "Metres throughout. One row per identical group. Enter zero explicitly for no clearance.",
                 )}
               </p>
-              {mapped && (
+              {strip && (
+                <p>
+                  {t(
+                    "للزوايا والتقاطعات استخدم الإحداثيات المترية بمرجع واحد. الحواف تنتهي عمودياً على محور كل وصلة. تُخصم الأسس المنفصلة ذات المواقع المنقولة إلى BOQ في الجلسة نفسها. الإدخال بالطول فقط للمسارات المستقلة.",
+                    "Use projected coordinates in one datum for bends and intersections. Each leg ends perpendicular to its axis. Mapped isolated pits transferred to BOQ this session are deducted. Length only is for independent routes.",
+                  )}
+                </p>
+              )}
+              {mapped && !strip && (
                 <p>
                   {t(
                     "مراكز العناصر بمحاور متوازية ونظام متري ومنسوب مرجعي مشترك. الاتجاه الموجب يميناً وخلفاً.",
@@ -356,7 +436,9 @@ export default function Footings({ t }: { t: T }) {
               const fields = {
                 id: "Zone ID",
                 count: t("عدد الأسس", "Count"),
-                length: t("طول الأساس", "Footing length"),
+                length: strip
+                  ? t("طول المسار", "Route length")
+                  : t("طول الأساس", "Footing length"),
                 width: t("عرض الأساس", "Footing width"),
                 leanL: t("طول النظافة", "Blinding length"),
                 leanW: t("عرض النظافة", "Blinding width"),
@@ -385,7 +467,7 @@ export default function Footings({ t }: { t: T }) {
               );
               const directions = (k: "work" | "slopes") => (
                 <div className="scFields">
-                  {sides.map((label, j) => (
+                  {sides.slice(0, strip ? 2 : 4).map((label, j) => (
                     <Field
                       key={j}
                       label={label + (k === "work" ? " (m)" : " H:V")}
@@ -404,9 +486,10 @@ export default function Footings({ t }: { t: T }) {
                     <>
                       <div className="scFields">
                         {field("id")}
-                        {field("count")}
-                        {field("length")}
-                        {field("width")}
+                        {!strip && field("count")}
+                        {(!strip || !mapped) && field("length")}
+                        {!(strip && mapped && v.variable && v.varyingWidth) &&
+                          field("width")}
                         <Field
                           label={t("طريقة التنفيذ", "Excavation method")}
                           value={v.method}
@@ -423,7 +506,7 @@ export default function Footings({ t }: { t: T }) {
                         )}
                         {v.blinding && (
                           <>
-                            {field("leanL")}
+                            {!strip && field("leanL")}
                             {field("leanW")}
                           </>
                         )}
@@ -432,11 +515,27 @@ export default function Footings({ t }: { t: T }) {
                           v.byLevel,
                           (byLevel) => patch({ byLevel }),
                         )}
-                        {field("ground")}
-                        {field(v.byLevel ? "bottom" : "depth")}
+                        {strip && mapped && (
+                          <Stations v={v} patch={patch} t={t} />
+                        )}
+                        {!(strip && mapped && v.variable) && (
+                          <>
+                            {field("ground")}
+                            {field(v.byLevel ? "bottom" : "depth")}
+                          </>
+                        )}
+                        {strip &&
+                          tick(
+                            t(
+                              "احتساب الأجزاء المكشوفة من النهايات",
+                              "Include exposed end faces",
+                            ),
+                            v.ends,
+                            (ends) => patch({ ends }),
+                          )}
                         {field("water")}
                         {field("strip")}
-                        {mapped && (
+                        {mapped && !strip && (
                           <Field
                             area
                             label={t(
@@ -470,10 +569,14 @@ export default function Footings({ t }: { t: T }) {
                           vertical: t("عمودي", "Vertical"),
                           slope: t("مائل", "Sloped"),
                           steps: t("متدرج", "Stepped"),
-                          survey: t(
-                            "مقاطع مساحية أفقية",
-                            "Horizontal survey sections",
-                          ),
+                          ...(!strip
+                            ? {
+                                survey: t(
+                                  "مقاطع مساحية أفقية",
+                                  "Horizontal survey sections",
+                                ),
+                              }
+                            : {}),
                         }}
                         value={v.shape}
                         change={(shape) => patch({ shape, steps: "" })}
@@ -483,15 +586,20 @@ export default function Footings({ t }: { t: T }) {
                         <Field
                           area
                           label={
-                            v.shape === "steps"
+                            strip
                               ? t(
-                                  "من القاع لأعلى، سطر لكل درجة. الارتفاع ثم توسعات اليسار واليمين والأمام والخلف. التوسعات الأولى أصفار.",
-                                  "Bottom up, one step per line. Height then left, right, front, back increments. First offsets zero.",
+                                  "سطر لكل درجة من القاع لأعلى، الارتفاع ثم توسع اليسار واليمين. ابدأ بتوسعتين صفريتين. مع الأعماق المتغيرة يمكن وضع صفر لارتفاع آخر درجة لملء المتبقي.",
+                                  "Bottom up, one step per line. Rise then left and right increments. First offsets zero. With variable depths a final zero rise fills the remainder.",
                                 )
-                              : t(
-                                  "من القاع لأعلى، منسوب كل مقطع ثم مسافات الحواف عن المركز يساراً ويميناً وأماماً وخلفاً. اختم بسطح بدء الحفر.",
-                                  "Above bottom, one section per line. Elevation then left, right, front, back distances from centre. End at start surface.",
-                                )
+                              : v.shape === "steps"
+                                ? t(
+                                    "من القاع لأعلى، سطر لكل درجة. الارتفاع ثم توسعات اليسار واليمين والأمام والخلف. التوسعات الأولى أصفار.",
+                                    "Bottom up, one step per line. Height then left, right, front, back increments. First offsets zero.",
+                                  )
+                                : t(
+                                    "من القاع لأعلى، منسوب كل مقطع ثم مسافات الحواف عن المركز يساراً ويميناً وأماماً وخلفاً. اختم بسطح بدء الحفر.",
+                                    "Above bottom, one section per line. Elevation then left, right, front, back distances from centre. End at start surface.",
+                                  )
                           }
                           value={v.steps}
                           change={(steps) => patch({ steps })}
@@ -578,14 +686,21 @@ export default function Footings({ t }: { t: T }) {
                   change({
                     forms: [
                       ...forms,
-                      footing("F" + String(++seq).padStart(2, "0")),
+                      footing(
+                        (strip ? "S" : "F") + String(++seq).padStart(2, "0"),
+                      ),
                     ],
                   })
                 }
               >
-                {t("إضافة مجموعة أسس", "Add footing group")}
+                {strip
+                  ? t("إضافة مسار", "Add route")
+                  : t("إضافة مجموعة أسس", "Add footing group")}
               </Button>
-              {!mapped &&
+              {(!mapped ||
+                (strip
+                  ? footingLines.some((l) => !JSON.parse(l.audit).mapped)
+                  : stripLines.some((l) => !JSON.parse(l.audit).mapped))) &&
                 tick(
                   t(
                     "أؤكد انفصال الحفريات بكامل ميولها ودرجاتها",
@@ -600,8 +715,8 @@ export default function Footings({ t }: { t: T }) {
             <>
               <p>
                 {t(
-                  "رتب الطبقات من الأعلى للأسفل. السماكة الفارغة لطبقة وحيدة تعني كامل العمق. اترك رمز التحميل خالياً للفصل، ووحّده للمواد المتوافقة فقط.",
-                  "Enter layers top down. A single blank thickness spans full depth. Only compatible materials may share a haul code. Blank separates loads.",
+                  "رتب الطبقات من الأعلى للأسفل. في الشريطي اترك سماكة آخر طبقة فارغة لباقي العمق، وفي المنفصل لطبقة وحيدة. اترك رمز التحميل خالياً للفصل، ووحّده للمواد المتوافقة فقط.",
+                  "Enter layers top down. Blank final strip layer fills remaining depth. For isolated pits only a single layer may be blank. Only compatible materials may share a haul code. Blank separates loads.",
                 )}
               </p>
               {a && (
@@ -675,7 +790,10 @@ export default function Footings({ t }: { t: T }) {
               ))}
             </>
           )}
-          {tab === 2 && a && (
+          {tab === 2 && a && "legs" in a && (
+            <StripViews data={a} t={t} mapped={mapped} />
+          )}
+          {tab === 2 && a && "models" in a && (
             <>
               <p>
                 {t(

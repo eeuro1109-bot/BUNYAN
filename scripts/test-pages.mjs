@@ -67,8 +67,19 @@ try {
   assert.equal(await page.locator(".pending").count(), 0);
   await page.reload();
   await page.locator('[data-code="02"]').click();
+  await page.locator('.lib a[href="#/takeoff/strip"]').click();
+  await page
+    .locator(".scTitle h2")
+    .filter({ hasText: "حفريات الأسس الشريطية" })
+    .waitFor();
+  await page.locator(".scBody textarea").first().waitFor();
+  await page.locator('aside a[href="#/library"]').click();
+  await page.locator('[data-code="02"]').click();
   await page.locator('.lib a[href="#/takeoff/footings"]').click();
-  await page.locator(".scTitle h2").filter({ hasText: "حفريات الأسس المنفصلة" }).waitFor();
+  await page
+    .locator(".scTitle h2")
+    .filter({ hasText: "حفريات الأسس المنفصلة" })
+    .waitFor();
   assert.equal(await page.locator(".scTabs button").count(), 4);
   console.log("Isolated footing page loaded");
   await page.locator('aside a[href="#/library"]').click();
