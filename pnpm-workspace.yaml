@@ -1,0 +1,6 @@
+packages:
+  - apps/*
+  - packages/*
+ignoreScripts: true
+strictDepBuilds: true
+minimumReleaseAge: 1440

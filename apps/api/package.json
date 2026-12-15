@@ -1,0 +1,9 @@
+{
+  "name": "@bunyan/api",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@bunyan/i18n": "workspace:*",
+    "@bunyan/validation": "workspace:*"
+  }
+}

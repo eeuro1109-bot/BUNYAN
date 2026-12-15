@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+# Reject GitHub personal access token shapes even in low-entropy examples.
+[[rules]]
+id = "bunyan-github-token-shape"
+description = "GitHub classic token format"
+regex = '''ghp_[a-zA-Z0-9]{36}'''
+keywords = ["ghp_"]

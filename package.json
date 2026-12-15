@@ -1,0 +1,17 @@
+{
+  "name": "bunyan-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": { "node": ">=24.14 <25" },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "check": "pnpm typecheck && pnpm test",
+    "security": "pnpm check && sh scripts/check-secrets.sh && sh scripts/test-secret-guard.sh && pnpm audit --audit-level=low"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "6.0.3"
+  }
+}

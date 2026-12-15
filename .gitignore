@@ -1,0 +1,35 @@
+# Credentials and local configuration at any depth
+.env*
+!/.env.example
+*.env
+.envrc
+.npmrc
+.netrc
+.pypirc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+secrets/
+*.secrets.*
+credentials*.json
+*service-account*.json
+*.sql
+*.dump
+*.sqlite*
+*.log
+
+# Local tools and generated files
+.tools/
+node_modules/
+.pnpm-store/
+.next/
+.turbo/
+dist/
+coverage/
+*.tsbuildinfo
+.DS_Store
