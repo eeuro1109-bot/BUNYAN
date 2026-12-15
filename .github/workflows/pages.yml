@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: bunyan-pages
@@ -13,6 +14,8 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      entry: ${{ steps.bundle.outputs.entry }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -24,6 +27,22 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm build
+      - id: bundle
+        run: |
+          echo "entry=$(basename apps/web/dist/assets/index-*.js)" >> "$GITHUB_OUTPUT"
+      # Branch-based Pages also runs on push while the repository uses legacy mode.
+      # Publish dist last. This becomes a no-op for workflow-only Pages.
+      - name: Wait for competing branch deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in {1..60}; do
+            pending=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA" \
+              --jq '[.workflow_runs[] | select(.path == "dynamic/pages/pages-build-deployment" and .status != "completed")] | length')
+            if [ "$pending" = 0 ]; then exit 0; fi
+            sleep 5
+          done
+          exit 1
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: apps/web/dist
@@ -44,7 +63,7 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
   verify:
-    needs: deploy
+    needs: [build, deploy]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -57,5 +76,6 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: node scripts/test-pages.mjs "$PAGE_URL"
         env:
+          EXPECTED_ENTRY: ${{ needs.build.outputs.entry }}
           PAGE_URL: ${{ needs.deploy.outputs.url }}
           CHROMIUM_PATH: /usr/bin/google-chrome

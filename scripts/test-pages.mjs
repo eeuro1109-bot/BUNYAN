@@ -20,13 +20,16 @@ try {
     resources.add(kind);
   });
   // A new Pages deployment may briefly serve the previous index.
-  for (let i = 0; i < 12; i++) {
+  const entry = process.env.EXPECTED_ENTRY;
+  const script = entry ? `script[src="/BUNYAN/assets/${entry}"]` : "script[type=module]";
+  for (let i = 0; i < 20; i++) {
     const url = new URL(root);
     url.searchParams.set("check", String(Date.now()));
     await page.goto(url.href);
-    if (await page.locator("#root").count()) break;
+    if (await page.locator(script).count()) break;
     await delay(3000);
   }
+  assert.equal(await page.locator(script).count(), 1, "Expected production entry is missing");
   await page.locator("#root .welcome").waitFor({ timeout: 10000 });
   await page.evaluate(() => document.fonts.ready);
   assert.equal(await page.locator("html").getAttribute("dir"), "rtl");
