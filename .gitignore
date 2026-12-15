@@ -33,3 +33,7 @@ dist/
 coverage/
 *.tsbuildinfo
 .DS_Store
+!/packages/database/migrations/[0-9][0-9][0-9][0-9]_*.sql
+*.backup
+*.pgpass
+pgdata/
