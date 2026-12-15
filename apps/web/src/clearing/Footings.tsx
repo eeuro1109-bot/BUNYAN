@@ -4,6 +4,7 @@ import {
   footing,
   stripFootings,
   raftExcavation,
+  checkBulkOverlap,
   trenchExcavation,
   type Prior,
   stratum,
@@ -175,12 +176,27 @@ export default function Footings({
   const [s, render] = useState(drafts[kind]),
     [tab, select] = useState(0),
     [message, msg] = useState("");
-  const { lines, soilLines, footingLines, stripLines, raftLines, trenchLines } =
-    useSheet();
+  const {
+    lines,
+    soilLines,
+    footingLines,
+    stripLines,
+    raftLines,
+    trenchLines,
+    bulkLines,
+  } = useSheet();
   const { forms, mapped, line } = s;
+  const [separateBulk, confirmBulk] = useState(false);
+  const located = raft
+    ? forms.every((v) => v.outline === "polygon" || !!(v.cx && v.cy))
+    : mapped;
+  const verifyBulk =
+    bulkLines.length > 0 &&
+    (!located || bulkLines.some((l) => !JSON.parse(l.audit).mapped));
   function change(p: Partial<Draft>) {
     const draft = { ...s, ...p };
     if (p.forms || p.mapped !== undefined) {
+      confirmBulk(false);
       draft.confirmed = false;
       draft.actual = "";
       draft.line = newLine();
@@ -384,6 +400,20 @@ export default function Footings({
           );
         }
       }
+      requireValue(
+        !verifyBulk || separateBulk,
+        "أكد انفصال الكمية عن الحفر العام",
+        "Confirm separation from bulk excavation",
+      );
+      if (located && bulkLines.length)
+        checkBulkOverlap(
+          bulkLines.flatMap((l) => {
+            const b = JSON.parse(l.audit);
+            return b.mapped ? b.cells : [];
+          }),
+          kind,
+          trenchResult?.prepared ?? forms,
+        );
       const item = approve(
         line,
         [],
@@ -395,6 +425,7 @@ export default function Footings({
           ...stripLines,
           ...raftLines,
           ...trenchLines,
+          ...bulkLines,
         ].map((x) => x.id),
       );
       if (s.actual && line.unit === "m3")
@@ -1093,6 +1124,15 @@ export default function Footings({
           )}
           {tab === 3 && (
             <>
+              {verifyBulk &&
+                tick(
+                  t(
+                    "تأكدت من عدم تكرار الحفر العام غير المحدد مكانياً",
+                    "I verified no duplicate billing with unlocated bulk work",
+                  ),
+                  separateBulk,
+                  confirmBulk,
+                )}
               <Field
                 label={t(
                   "الحجم المنفذ فعلياً بالمسح م³",

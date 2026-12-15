@@ -3,6 +3,9 @@ import { soilTrips, soilTruck } from "./topsoil.ts";
 const zero = new D(0);
 const four = () => ["", "", "", ""];
 export const stratum = () => ({
+  reuse: "",
+  reuseTarget: "",
+  dumpTarget: "",
   kind: "soil",
   name: "",
   thickness: "",

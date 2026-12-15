@@ -102,6 +102,7 @@ let state = {
   stripLines: [] as SoilLine[],
   raftLines: [] as SoilLine[],
   trenchLines: [] as SoilLine[],
+  bulkLines: [] as SoilLine[],
 };
 export type State = typeof state;
 const listeners = new Set<() => void>();

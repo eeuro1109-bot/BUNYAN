@@ -7,3 +7,4 @@ export * from "./footing.ts";
 export * from "./strip.ts";
 export * from "./raft.ts";
 export * from "./trench.ts";
+export * from "./bulk.ts";

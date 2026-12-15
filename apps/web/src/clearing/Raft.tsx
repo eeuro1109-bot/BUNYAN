@@ -10,6 +10,7 @@ import { Field, Table, tick } from "./controls.tsx";
 import { show as f, type T } from "./state.ts";
 type Result = ReturnType<typeof raftExcavation>;
 const labels = (t: T) => ({
+  bulk: t("منطقة", "Zone"),
   main: t("الحصيرة", "Raft"),
   lift: t("بئر مصعد", "Lift pit"),
   pit: t("حفرة موضعية", "Local pit"),
@@ -24,6 +25,7 @@ export function RaftFields({
   confirm,
   unmapped,
   prior,
+  bulk = false,
 }: {
   forms: Footing[];
   t: T;
@@ -32,6 +34,7 @@ export function RaftFields({
   confirm: (v: boolean) => void;
   unmapped: boolean;
   prior: boolean;
+  bulk?: boolean;
 }) {
   const sides = [
     t("يسار", "Left"),
@@ -42,10 +45,15 @@ export function RaftFields({
   return (
     <>
       <p>
-        {t(
-          "الأبعاد بالمتر ضمن نظام مستوٍ ومنسوب مشترك. حدّد مركز كل مستطيل عند وجود حفر إضافي أو سابق. يبدأ الحفر الإضافي من منسوبه الفعلي، وتُحسب الأجزاء المشتركة مرة واحدة حسب ترتيب الصفوف.",
-          "Use metres in one projected datum. Locate rectangles by centre for multiple or previously billed pits. Enter actual elevations for extra pits. Earlier rows own overlaps.",
-        )}
+        {bulk
+          ? t(
+              "حدود الحفر بالمتر. حدّد مركز كل مستطيل عند تعدد المناطق أو استخدام الاستقطاعات. استخدم النظام المساحي نفسه لجميع البنود. المنطقة الأولى تملك الحجم المشترك.",
+              "Enter excavation limits in metres. Locate rectangles by centre for multiple zones or exclusions. Use one survey datum. Earlier zones own overlaps.",
+            )
+          : t(
+              "الأبعاد بالمتر ضمن نظام مستوٍ ومنسوب مشترك. حدّد مركز كل مستطيل عند وجود حفر إضافي أو سابق. يبدأ الحفر الإضافي من منسوبه الفعلي، وتُحسب الأجزاء المشتركة مرة واحدة حسب ترتيب الصفوف.",
+              "Use metres in one projected datum. Locate rectangles by centre for multiple or previously billed pits. Enter actual elevations for extra pits. Earlier rows own overlaps.",
+            )}
       </p>
       {forms.map((v, i) => {
         const patch = (p: Partial<Footing>) =>
@@ -96,7 +104,7 @@ export function RaftFields({
             </legend>
             <div className="scFields">
               {text("id", "Zone ID")}
-              {i > 0 && (
+              {!bulk && i > 0 && (
                 <Field
                   label={t("نوع الإضافة", "Additional work")}
                   options={{
@@ -119,11 +127,12 @@ export function RaftFields({
                   patch({ outline, shape: "vertical", projected: false })
                 }
               />
-              {tick(
-                t("اعتماد حدود النظافة", "Use blinding limits"),
-                v.blinding,
-                (blinding) => patch({ blinding }),
-              )}
+              {!bulk &&
+                tick(
+                  t("اعتماد حدود النظافة", "Use blinding limits"),
+                  v.blinding,
+                  (blinding) => patch({ blinding }),
+                )}
               {rect ? (
                 <>
                   {text("length", t("الطول", "Length"))}
@@ -155,17 +164,18 @@ export function RaftFields({
                     value={v.boundary}
                     change={(boundary) => patch({ boundary, projected: false })}
                   />
-                  {text(
-                    "offsets",
-                    t(
-                      "مسافات العمل حسب ترتيب الأضلاع بمسافات فاصلة",
-                      "Clearance per edge in order, space-separated",
-                    ),
-                  )}
+                  {!bulk &&
+                    text(
+                      "offsets",
+                      t(
+                        "مسافات العمل حسب ترتيب الأضلاع بمسافات فاصلة",
+                        "Clearance per edge in order, space-separated",
+                      ),
+                    )}
                 </>
               )}
             </div>
-            {rect && (
+            {!bulk && rect && (
               <>
                 <h3>{t("مسافات العمل", "Working clearances")}</h3>
                 <div className="scFields">{four("work")}</div>
@@ -306,7 +316,9 @@ export function RaftFields({
                 variant="quiet"
                 onClick={() => edit(forms.filter((_, j) => j !== i))}
               >
-                {t("حذف الإضافة", "Remove extra")}
+                {bulk
+                  ? t("حذف المنطقة", "Remove zone")
+                  : t("حذف الإضافة", "Remove extra")}
               </Button>
             )}
           </fieldset>
@@ -315,13 +327,25 @@ export function RaftFields({
       <Button
         variant="outline"
         onClick={() =>
-          edit([...forms, { ...footing("RX" + serial++), raftType: "pit" }])
+          edit([
+            ...forms,
+            bulk
+              ? {
+                  ...footing("B" + ++serial),
+                  raftType: "bulk",
+                  work: ["0", "0", "0", "0"],
+                  byLevel: true,
+                }
+              : { ...footing("RX" + serial++), raftType: "pit" },
+          ])
         }
       >
-        {t(
-          "إضافة بئر أو حفرة أو تغليظ",
-          "Add lift pit, local pit or thickening",
-        )}
+        {bulk
+          ? t("إضافة منطقة", "Add zone")
+          : t(
+              "إضافة بئر أو حفرة أو تغليظ",
+              "Add lift pit, local pit or thickening",
+            )}
       </Button>
       {prior && (
         <p>
@@ -347,10 +371,15 @@ export function RaftViews({ data, t }: { data: Result; t: T }) {
   const [axis, setAxis] = useState(0),
     [ratio, move] = useState(50);
   const { zones } = data;
-  const faces = zones.flatMap((z) => z.blocks.flatMap((b) => b.cell));
+  const bulk = zones[0]?.f.raftType === "bulk";
+  const faces = bulk
+    ? [...data.netCells, ...data.fillCells].flat()
+    : zones.flatMap((z) => z.blocks.flatMap((b) => b.cell));
   const pts = faces.flatMap((face) => face.points);
   if (!pts.length)
-    return <p>{t("لا يوجد حفر موجب", "No positive excavation")}</p>;
+    return (
+      <p>{t("لا يوجد حجم صافٍ لعرض المقطع", "No net volume for a section")}</p>
+    );
   const range = (i: number) => {
     const vs = pts.map((p) => p[i]!);
     const lo = Math.min(...vs),
@@ -447,10 +476,15 @@ export function RaftViews({ data, t }: { data: Result; t: T }) {
         </svg>
       </div>
       <p>
-        {t(
-          "المقطع يوضح حدود المجسمات قبل خصم التداخل بمقياس رأسي مستقل.",
-          "Section shows solids before deductions with independent vertical scale.",
-        )}
+        {bulk
+          ? t(
+              "مقطع الحفر والردم بعد الاستقطاعات بمقياس رأسي مستقل.",
+              "Net section with independent vertical scale.",
+            )
+          : t(
+              "المقطع يوضح حدود المجسمات قبل خصم التداخل بمقياس رأسي مستقل.",
+              "Section shows solids before deductions with independent vertical scale.",
+            )}
       </p>
       <Table
         heads={["ID", t("النوع", "Type"), "Ab m²", "At m²", "V m³", "Net m³"]}

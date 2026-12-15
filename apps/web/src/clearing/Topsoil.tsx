@@ -101,8 +101,15 @@ export default function Topsoil({ t }: { t: T }) {
   const [s, render] = useState(draft),
     [tab, select] = useState(0),
     [message, notify] = useState("");
-  const { lines, soilLines, footingLines, stripLines, raftLines, trenchLines } =
-    useSheet();
+  const {
+    lines,
+    soilLines,
+    footingLines,
+    stripLines,
+    raftLines,
+    trenchLines,
+    bulkLines,
+  } = useSheet();
   function change(patch: Partial<Sheet>) {
     const revised =
       patch.zones || patch.swell !== undefined || patch.confirmed !== undefined;
@@ -197,6 +204,18 @@ export default function Topsoil({ t }: { t: T }) {
         "سبق نقل منطقة من هذه المناطق",
         "Zone already billed",
       );
+      requireValue(
+        !bulkLines.some((l) => {
+          const b = JSON.parse(l.audit);
+          return b.forms.some(
+            (v: { id: string; strip: string }) =>
+              ids.includes(v.id) &&
+              !(b.mode === "spatial" && Number(v.strip) > 0),
+          );
+        }),
+        "راجع استقطاع التربة السطحية من الحفر العام المنقول",
+        "Check stripping deduction in previously billed bulk excavation",
+      );
       if (s.status === "verified")
         requireValue(
           [s.source, s.number, s.edition, s.clause].every((x) => x.trim()),
@@ -214,6 +233,7 @@ export default function Topsoil({ t }: { t: T }) {
           ...stripLines,
           ...raftLines,
           ...trenchLines,
+          ...bulkLines,
         ].map((l) => l.id),
       );
       return {

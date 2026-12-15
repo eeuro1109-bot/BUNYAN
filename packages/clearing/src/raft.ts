@@ -50,7 +50,10 @@ function plan(f: Footing, needCentre: boolean) {
       points: f.boundary,
       confirmed: f.projected,
     }).ring!;
-    const gaps = split(f.offsets).map(distance);
+    const gaps =
+      f.raftType === "bulk"
+        ? ring.map(() => 0)
+        : split(f.offsets).map(distance);
     check(
       gaps.length === ring.length,
       "أدخل مسافة عمل لكل ضلع حسب ترتيب الرؤوس",
@@ -163,7 +166,13 @@ type Block = { cell: Cell; ground: Face };
 function prism(r: Pair[], z: number) {
   return r.map(([x, y]): P => [x, y, z]);
 }
-function survey(f: Footing, base: Pair[], blocks: Block[], trace: string[]) {
+function survey(
+  f: Footing,
+  base: Pair[],
+  blocks: Block[],
+  trace: string[],
+  fills: Cell[],
+) {
   const n = f.surface === "grid" ? 4 : 3;
   const boundary = close(base),
     tiles: MultiPolygon[] = [];
@@ -225,7 +234,9 @@ function survey(f: Footing, base: Pair[], blocks: Block[], trace: string[]) {
           );
           const [lower, upper] = cut(bounds, ground);
           const cell = cut(lower, bottom)[1];
-          fill += volume(cut(upper, bottom)[0]);
+          const filled = cut(upper, bottom)[0];
+          if (volume(filled) > 1e-10) fills.push(filled);
+          fill += volume(filled);
           if (volume(cell) > 1e-10) blocks.push({ cell, ground });
         }
     }
@@ -263,9 +274,10 @@ function build(f: Footing, located: boolean) {
   const blocks: Block[] = [],
     trace: string[] = [];
   const benches: string[][] = [];
+  const fills: Cell[] = [];
   let fill = 0,
     top = base;
-  if (variable) fill = survey(f, base, blocks, trace);
+  if (variable) fill = survey(f, base, blocks, trace, fills);
   else {
     const ground =
       f.byLevel || located || f.ground || f.water ? signed(f.ground) : 0;
@@ -273,6 +285,42 @@ function build(f: Footing, located: boolean) {
       ? signed(f.bottom)
       : ground - num(f.depth).toNumber();
     const start = ground - (f.strip ? distance(f.strip) : 0);
+    if (f.raftType === "bulk" && start <= bottom) {
+      check(
+        f.shape === "vertical",
+        "استخدم مقطعاً عمودياً لمناطق الردم",
+        "Use a vertical profile in fill areas",
+      );
+      if (start < bottom)
+        for (const r of slabs(base))
+          fills.push(
+            loft(prism(r, start), prism(r, bottom), false, false, true),
+          );
+      fill = total(fills);
+      trace.push(
+        "H = " +
+          start +
+          " − (" +
+          bottom +
+          ") = " +
+          (start - bottom) +
+          " m · V fill = " +
+          fill +
+          " m³",
+      );
+      return {
+        f,
+        blocks,
+        raw: 0,
+        fill,
+        fills,
+        core,
+        base,
+        top,
+        trace,
+        benches,
+      };
+    }
     validate(start > bottom);
     trace.push(
       "H = " +
@@ -404,7 +452,7 @@ function build(f: Footing, located: boolean) {
         fmt(new D(raw)) +
         " m³",
     );
-  return { f, blocks, raw, fill, core, base, top, trace, benches };
+  return { f, blocks, raw, fill, fills, core, base, top, trace, benches };
 }
 function divide(block: Block, f: Footing) {
   let rest = block.cell,
@@ -438,6 +486,7 @@ export function raftExcavation(
   pits: Prior[],
   strips: Prior[],
   previous: Prior[],
+  bulk?: { exclusions: string; prior: Cell[] },
 ) {
   check(
     forms.length &&
@@ -455,14 +504,62 @@ export function raftExcavation(
   for (const group of previous.filter((p) => p.mapped))
     for (const v of group.forms)
       masks.push(...build(v, true).blocks.map((b) => b.cell));
-  const located = forms.length > 1 || masks.length > 0;
+  if (bulk) masks.push(...bulk.prior);
+  const located =
+    forms.length > 1 || masks.length > 0 || !!bulk?.exclusions.trim();
   const zones = forms.map((f) => build(f, located));
+  const exclusionStart = masks.length;
+  const excluded: Pair[][] = [];
+  const fillCells: Cell[] = [],
+    netCells: Cell[] = [];
+  let excludedVolume = 0;
+  if (bulk?.exclusions.trim()) {
+    const zs = zones
+      .flatMap((z) => [...z.blocks.map((b) => b.cell), ...z.fills])
+      .flatMap((c) => c.flatMap((f) => f.points.map((p) => p[2])));
+    const min = zs.reduce((a, b) => Math.min(a, b), Infinity) - 1,
+      max = zs.reduce((a, b) => Math.max(a, b), -Infinity) + 1;
+    for (const text of bulk.exclusions.trim().split(/\n+/)) {
+      const ring = area({
+        ...row("mask"),
+        shape: "polygon",
+        points: text,
+        confirmed: true,
+      }).ring!;
+      excluded.push(ring);
+      if (zs.length)
+        for (const poly of slabs(ring))
+          masks.push(
+            loft(prism(poly, min), prism(poly, max), false, false, true),
+          );
+    }
+  }
   const all = zones.flatMap((z) => z.blocks.map((b) => b.cell));
   check(
-    all.length + masks.length <= 800,
+    all.length + masks.length + zones.reduce((n, z) => n + z.fills.length, 0) <=
+      800,
     "الحد 800 مجسم فرعي",
     "Maximum 800 solid cells",
   );
+  if (bulk)
+    for (const z of zones)
+      for (const c of z.fills) {
+        let pieces = [c];
+        for (const mask of [...masks.slice(exclusionStart), ...fillCells]) {
+          if (adjacent(c, mask))
+            pieces = pieces.flatMap((piece) => subtract(piece, mask));
+        }
+        for (const cut of all)
+          if (adjacent(c, cut))
+            for (const piece of pieces) {
+              check(
+                volume(piece) - total(subtract(piece, cut)) < 1e-7,
+                "تعارض الحفر والردم في الحيز نفسه",
+                "Conflicting cut and fill in the same space",
+              );
+            }
+        fillCells.push(...pieces);
+      }
   type Material = Footing["layers"][number];
   const quantities: {
     key: string;
@@ -505,9 +602,12 @@ export function raftExcavation(
           const before = total(pieces);
           pieces = pieces.flatMap((c) => subtract(c, mask.cell));
           const diff = Math.max(0, before - total(pieces));
+          if (mask.j >= exclusionStart && mask.j < masks.length)
+            excludedVolume += diff;
           if (mask.j < masks.length) deducted += diff;
           else shared += diff;
         }
+        if (bulk) netCells.push(...pieces);
         const amount = total(pieces);
         for (const cell of pieces)
           for (const face of cell)
@@ -557,7 +657,11 @@ export function raftExcavation(
     bank,
     soil,
     rock: bank.minus(soil),
-    fill: new D(zones[0]!.fill),
+    excluded,
+    netCells,
+    fillCells,
+    excludedVolume: new D(excludedVolume),
+    fill: new D(bulk ? total(fillCells) : zones[0]!.fill),
     above: known ? new D(Math.max(0, known - wet)) : null,
     below: known ? new D(wet) : null,
     unknown: forms.every((f) => f.water)

@@ -32,6 +32,7 @@ import "@bunyan/ui/style.css";
 import "./workspace.css";
 import { Mark, usePreferences, type Translate } from "./preferences.tsx";
 import { routes, currentRoute, subscribe, type Route } from "./routes.ts";
+const Bulk = lazy(() => import("./clearing/Bulk.tsx"));
 const Footings = lazy(() => import("./clearing/Footings.tsx"));
 const Soil = lazy(() => import("./clearing/Topsoil.tsx"));
 const Clearing = lazy(() => import("./clearing/Calculator.tsx"));
@@ -291,6 +292,7 @@ function Workspace() {
             "/takeoff/strip",
             "/takeoff/raft",
             "/takeoff/trench",
+            "/takeoff/bulk",
           ].includes(route.path) ? (
             <Boundary key={route.path} t={t}>
               <Suspense
@@ -301,7 +303,9 @@ function Workspace() {
                   </p>
                 }
               >
-                {route.path === "/takeoff/trench" ? (
+                {route.path === "/takeoff/bulk" ? (
+                  <Bulk t={t} />
+                ) : route.path === "/takeoff/trench" ? (
                   <Footings key="trench" t={t} trench />
                 ) : route.path === "/takeoff/raft" ? (
                   <Footings key="raft" t={t} raft />
