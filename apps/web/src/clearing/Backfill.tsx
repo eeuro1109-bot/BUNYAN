@@ -1,3 +1,19 @@
+import {
+  SourceFields,
+  SourceResults,
+  StationInputs,
+  StationView,
+  ScopeFields,
+} from "./Imported.tsx";
+import {
+  importedBalance,
+  importedGeometry,
+  importScope,
+  receipts,
+  type ImportSection,
+  type ImportedGeometry,
+  type ImportedLot,
+} from "@bunyan/clearing";
 import { Floors, Tests, FloorResults, LiftTable } from "./Underfloor.tsx";
 import { useId, useMemo, useState } from "react";
 import { Button, Card } from "@bunyan/ui";
@@ -26,6 +42,8 @@ import { slice } from "./slice.ts";
 
 const initialLine = { ...blank, unit: "m3" };
 let foundationDraft = {
+  profiles: [] as ImportSection[],
+  parts: importScope(),
   floors: [
     { ...floorZone(), id: "UF01", bands: [{ ...floorBand(), material: "M1" }] },
   ],
@@ -45,6 +63,12 @@ let foundationDraft = {
 };
 type Draft = typeof foundationDraft;
 let floorDraft = foundationDraft;
+let importedDraft: Draft = {
+  ...foundationDraft,
+  floors: [
+    { ...floorZone(), id: "IF01", bands: [{ ...floorBand(), material: "M1" }] },
+  ],
+};
 type Geometry = ReturnType<typeof fillGeometry>;
 type Result = ReturnType<typeof fillBalance>[number];
 function fields<R extends object>(r: R, patch: (p: Partial<R>) => void) {
@@ -162,11 +186,13 @@ function Section({
   );
 }
 function Material({
+  imported,
   floor,
   m,
   edit,
   t,
 }: {
+  imported: boolean;
   floor: boolean;
   m: FillMaterial;
   edit: (p: Partial<FillMaterial>) => void;
@@ -174,9 +200,18 @@ function Material({
 }) {
   const input = fields(m, (p) =>
       edit(
-        ["field", "max", "required", "kind", "report", "state", "optimum"].some(
-          (k) => k in p,
-        )
+        [
+          "field",
+          "max",
+          "required",
+          "kind",
+          "report",
+          "state",
+          "optimum",
+          "compacted",
+          "fieldMoisture",
+          "id",
+        ].some((k) => k in p)
           ? { ...p, approval: "" }
           : p,
       ),
@@ -186,36 +221,60 @@ function Material({
     <>
       <div className="scFields">
         {input("id", t("رمز المادة", "Material ID"))}
-        {input("kind", t("نوع المادة", "Material"), {
-          "": "—",
-          ...(floor
-            ? {
-                subbase: t("سبيس", "Subbase"),
-                other: t("مادة معتمدة أخرى", "Other approved material"),
-              }
-            : {}),
-          site: t("تربة الموقع", "Site soil"),
-          import: t("تربة مستوردة", "Imported soil"),
-          sand: t("رمل", "Sand"),
-          gravel: t("حصى", "Gravel"),
-          selected: t("مواد مختارة", "Selected"),
-        })}
+        {!imported &&
+          input("kind", t("نوع المادة", "Material"), {
+            "": "—",
+            ...(floor
+              ? {
+                  subbase: t("سبيس", "Subbase"),
+                  other: t("مادة معتمدة أخرى", "Other approved material"),
+                }
+              : {}),
+            site: t("تربة الموقع", "Site soil"),
+            import: t("تربة مستوردة", "Imported soil"),
+            sand: t("رمل", "Sand"),
+            gravel: t("حصى", "Gravel"),
+            selected: t("مواد مختارة", "Selected"),
+          })}
         {input("bank", t("الجافة الطبيعية kg/m³", "Dry bank kg/m³"))}
         {input("loose", t("الجافة المفككة kg/m³", "Dry loose kg/m³"))}
-        {input(
-          "compacted",
-          t(
-            "الجافة المحدولة أو اتركها للهدف kg/m³",
-            "Dry compacted or blank for target kg/m³",
-          ),
-        )}
+        {imported
+          ? input(
+              "compacted",
+              t(
+                "الجافة المحدولة عند غياب الفحص الميداني kg/m³",
+                "Dry compacted if no field reading kg/m³",
+              ),
+            )
+          : input(
+              "compacted",
+              t(
+                "الجافة المحدولة أو اتركها للهدف kg/m³",
+                "Dry compacted or blank for target kg/m³",
+              ),
+            )}
         {input("lift", t("سماكة الطبقة المحدولة م", "Compacted lift m"))}
         {input(
           "approval",
           t("سند الفحوصات واعتماد المادة", "Test and material approval record"),
         )}
       </div>
-      <details>
+      {imported && (
+        <SourceFields
+          value={m.supply}
+          edit={(supply) =>
+            edit({
+              supply,
+              ...(supply.source !== m.supply?.source ||
+              supply.soil !== m.supply?.soil
+                ? { approval: "" }
+                : {}),
+            })
+          }
+          t={t}
+        />
+      )}
+      <details open={imported || undefined}>
         <summary>
           {t("بروكتور والحدل الميداني", "Proctor and field compaction")}
         </summary>
@@ -256,6 +315,12 @@ function Material({
                 dry: t("جاف", "Dry"),
                 wet: t("رطب", "Wet"),
               })}
+              {imported &&
+                m.state === "wet" &&
+                input(
+                  "fieldMoisture",
+                  t("رطوبة عينة الفحص %", "Field sample moisture %"),
+                )}
               {input(
                 "field",
                 t("الكثافة الميدانية kg/m³", "Field density kg/m³"),
@@ -270,28 +335,35 @@ function Material({
         {m.target &&
           input("waterDensity", t("كثافة الماء kg/m³", "Water density kg/m³"))}
       </div>
-      <details>
+      <details open={imported || undefined}>
         <summary>
           {t("موازنة المادة والنقل", "Material balance and haulage")}
         </summary>
         <div className="scFields">
           {input(
             "available",
-            floor
-              ? t(
-                  "المتاح المعتمد الجاف للدفعة كغ",
-                  "Approved dry stock for this lot kg",
-                )
-              : t("المتاح الجاف كغ", "Available dry kg"),
+            imported
+              ? t("المحلي المعتمد الجاف كغ", "Approved local dry kg")
+              : floor
+                ? t(
+                    "المتاح المعتمد الجاف للدفعة كغ",
+                    "Approved dry stock for this lot kg",
+                  )
+                : t("المتاح الجاف كغ", "Available dry kg"),
           )}
           {!floor && input("reuse", t("الصالح للاستخدام %", "Reusable %"))}
-          {input("haul", t("حمولة المسار", "Transport lot"), {
-            "": "—",
-            all: t("كامل المطلوب", "All required"),
-            reuse: t("المعاد استخدامه", "Reused"),
-            import: t("المستورد", "Imported"),
-            surplus: t("الفائض", "Surplus"),
-          })}
+          {imported
+            ? input("haul", t("نقل التربة المورّدة", "Supply haulage"), {
+                "": "—",
+                supply: t("تخطيط النقل", "Plan haulage"),
+              })
+            : input("haul", t("حمولة المسار", "Transport lot"), {
+                "": "—",
+                all: t("كامل المطلوب", "All required"),
+                reuse: t("المعاد استخدامه", "Reused"),
+                import: t("المستورد", "Imported"),
+                surplus: t("الفائض", "Surplus"),
+              })}
           {m.haul && (
             <>
               {input(
@@ -309,7 +381,7 @@ function Material({
     </>
   );
 }
-function Detail({ r, t }: { r: Result; t: T }) {
+function Detail({ r, t, imported }: { r: Result; t: T; imported: boolean }) {
   return (
     <fieldset>
       <legend>
@@ -375,7 +447,7 @@ function Detail({ r, t }: { r: Result; t: T }) {
           )}
         </p>
       )}
-      {r.imported && (
+      {!imported && r.imported && (
         <p className="scMath">
           V loose · {t("المستورد", "Imported")} = {f(r.imported)} / {r.m.loose}{" "}
           = {f(r.importedLoose)} m³ · {t("المعاد استخدامه", "Reused")} ={" "}
@@ -393,11 +465,15 @@ function Detail({ r, t }: { r: Result; t: T }) {
 export default function Backfill({
   t,
   floor = false,
+  imported = false,
 }: {
   t: T;
   floor?: boolean;
+  imported?: boolean;
 }) {
-  const [s, render] = useState(floor ? floorDraft : foundationDraft),
+  const [s, render] = useState(
+      imported ? importedDraft : floor ? floorDraft : foundationDraft,
+    ),
     [tab, select] = useState(0),
     [message, msg] = useState("");
   const sheet = useSheet(),
@@ -412,11 +488,20 @@ export default function Backfill({
   );
   function change(p: Partial<Draft>) {
     const draft = { ...s, ...p };
-    if (p.floors || p.tests || p.zones || p.elements || p.materials) {
+    if (
+      p.profiles ||
+      p.parts ||
+      p.floors ||
+      p.tests ||
+      p.zones ||
+      p.elements ||
+      p.materials
+    ) {
       draft.line = initialLine;
       draft.separate = false;
     }
-    if (floor) floorDraft = draft;
+    if (imported) importedDraft = draft;
+    else if (floor) floorDraft = draft;
     else foundationDraft = draft;
     render(draft);
     msg("");
@@ -425,30 +510,37 @@ export default function Backfill({
     () =>
       attempt(
         () =>
-          floor
-            ? floorGeometry(s.floors, s.elements)
-            : fillGeometry(s.zones, s.elements, sources),
+          imported
+            ? importedGeometry(s.floors, s.elements, s.profiles)
+            : floor
+              ? floorGeometry(s.floors, s.elements)
+              : fillGeometry(s.zones, s.elements, sources),
         t,
       ),
-    [floor, s.floors, s.zones, s.elements, sources, t],
+    [imported, s.profiles, floor, s.floors, s.zones, s.elements, sources, t],
   );
   const g = calc.value;
   const fg = floor ? (g as FloorGeometry | undefined) : undefined;
+  const ig = imported ? (g as ImportedGeometry | undefined) : undefined;
+  const records = attempt(() => (imported ? receipts(s.materials) : []), t);
   const tests = attempt(() => floorChecks(s.tests, s.materials), t);
   const balance = useMemo(
     () =>
       attempt(
         () =>
-          fg
-            ? floorBalance(fg, s.materials)
-            : g
-              ? fillBalance(g, s.materials)
-              : undefined,
+          ig
+            ? importedBalance(ig, s.materials)
+            : fg
+              ? floorBalance(fg, s.materials)
+              : g
+                ? fillBalance(g, s.materials)
+                : undefined,
         t,
       ),
-    [fg, g, s.materials, t],
+    [ig, fg, g, s.materials, t],
   );
   const results = balance.value;
+  const lots = imported ? (results as ImportedLot[] | undefined) : undefined;
   const line = fields(s.line, (p) => change({ line: { ...s.line, ...p } })),
     ref = fields(s, (p) =>
       change(
@@ -500,13 +592,54 @@ export default function Backfill({
           "أكمل سند الفحوصات وحدودها وتحقق من مطابقتها",
           "Document limits and resolve failed tests",
         );
-      const zones = (floor ? s.floors : s.zones).map((z) => z.id.trim());
+      if (imported) {
+        check(
+          lots?.some((r) => r.imported?.gt(0)),
+          "لا توجد حاجة صافية لتربة مستوردة",
+          "No net imported material requirement",
+        );
+        check(
+          lots &&
+            lots.every(
+              (r) =>
+                r.m.supply!.basis.trim() &&
+                (!r.used?.gt(0) || r.m.supply!.localApproval.trim()),
+            ) &&
+            Object.values(s.parts).every(Boolean),
+          "أكمل سند الفاقد واعتماد المحلي ونطاق كل عمل",
+          "Document loss basis, local approval and work scopes",
+        );
+        const booked = fillLines
+          .filter((l) => l.imported)
+          .flatMap((l) => (JSON.parse(l.audit) as Draft).materials);
+        receipts(
+          s.materials,
+          receipts(booked).map((r) => r.ticket),
+        );
+        check(
+          s.materials.every(
+            (m) => !booked.some((b) => b.id.trim() === m.id.trim()),
+          ),
+          "رمز دفعة منقول سابقاً",
+          "Lot already booked",
+        );
+      }
+      const zones = (
+        imported ? [...s.floors, ...s.profiles] : floor ? s.floors : s.zones
+      ).map((z) => z.id.trim());
       check(
         !fillLines.some((l) => l.zones.some((id) => zones.includes(id))),
         "منطقة منقولة سابقاً",
         "Zone already transferred",
       );
-      if (floor)
+      if (imported)
+        importedGeometry(
+          s.floors,
+          s.elements,
+          s.profiles,
+          fillLines.flatMap((l) => JSON.parse(l.audit).cells),
+        );
+      else if (floor)
         floorGeometry(
           s.floors,
           s.elements,
@@ -546,6 +679,7 @@ export default function Backfill({
       return {
         ...item,
         floor,
+        imported,
         basis: item.unit,
         zones,
         audit: JSON.stringify({ ...s, cells: g.cells }),
@@ -556,6 +690,28 @@ export default function Backfill({
     msg(t("نُقل المقبول إلى الجدول", "Accepted quantity transferred"));
   }
   const stats = [
+    ...(lots
+      ? [
+          [
+            t("المستورد الصافي كغ", "Net imported kg"),
+            f(sum(lots.map((r) => r.imported!))),
+          ],
+          [t("التجهيز كغ", "Supply kg"), f(sum(lots.map((r) => r.supply)))],
+          [t("الفاقد كغ", "Lost kg"), f(sum(lots.map((r) => r.lost)))],
+          [
+            t("النقلات المخططة", "Planned trips"),
+            lots.every((r) => r.trips)
+              ? f(sum(lots.map((r) => r.trips!.trips)))
+              : "—",
+          ],
+          [
+            t("ساعات متتابعة", "Sequential hours"),
+            lots.every((r) => r.hours)
+              ? f(sum(lots.map((r) => r.hours!)))
+              : "—",
+          ],
+        ]
+      : []),
     ...(floor ? [[t("الحفر المستقل م³", "Separate cut m³"), f(fg?.cut)]] : []),
     [
       floor
@@ -566,10 +722,17 @@ export default function Backfill({
     [t("المشغول م³", "Occupied m³"), f(g?.occupied)],
     [t("المحدول الصافي م³", "Net compacted m³"), f(g?.net)],
     [
-      t("المفكك م³", "Loose m³"),
+      imported
+        ? t("المفكك من المصدر م³", "Loose supply m³")
+        : t("المفكك م³", "Loose m³"),
       f(results && sum(results.map((r) => r.loose))),
     ],
-    [t("الطبيعي م³", "Bank m³"), f(results && sum(results.map((r) => r.bank)))],
+    [
+      imported
+        ? t("الطبيعي من المصدر م³", "Bank supply m³")
+        : t("الطبيعي م³", "Bank m³"),
+      f(results && sum(results.map((r) => r.bank))),
+    ],
     [
       t("الكتلة الجافة كغ", "Dry mass kg"),
       f(results && sum(results.map((r) => r.mass))),
@@ -582,9 +745,11 @@ export default function Backfill({
       <div className="scTitle">
         <span>02 · {t("الأعمال الترابية", "Earthworks")}</span>
         <h2>
-          {floor
-            ? t("الردم تحت الأرضيات", "Underfloor backfilling")
-            : t("الردم حول الأسس", "Foundation backfilling")}
+          {imported
+            ? t("الردم بالتربة المستوردة", "Imported fill")
+            : floor
+              ? t("الردم تحت الأرضيات", "Underfloor backfilling")
+              : t("الردم حول الأسس", "Foundation backfilling")}
         </h2>
         <p>
           {t(
@@ -614,8 +779,16 @@ export default function Backfill({
           </div>
           {tab === 0 && floor && (
             <Floors
+              imported={imported}
               zones={s.floors}
               edit={(floors) => change({ floors })}
+              t={t}
+            />
+          )}
+          {tab === 0 && imported && (
+            <StationInputs
+              rows={s.profiles}
+              edit={(profiles) => change({ profiles })}
               t={t}
             />
           )}
@@ -832,6 +1005,7 @@ export default function Backfill({
                 <fieldset key={i}>
                   <legend>{m.id}</legend>
                   <Material
+                    imported={imported}
                     floor={floor}
                     m={m}
                     t={t}
@@ -868,6 +1042,9 @@ export default function Backfill({
           )}
           {tab === 3 && g && (
             <>
+              {ig?.blocks.map((b) => (
+                <StationView key={b.row.z.id} block={b} t={t} />
+              ))}
               {fg ? (
                 <FloorResults
                   g={fg}
@@ -918,6 +1095,12 @@ export default function Backfill({
               </p>
             </>
           )}
+          {imported && (tab === 2 || tab === 3) && (
+            <>
+              <SourceResults lots={lots} records={records.value} t={t} />
+              {records.error && <p role="status">{records.error}</p>}
+            </>
+          )}
           {(tab === 2 || tab === 3) && results && (
             <>
               <Table
@@ -952,8 +1135,8 @@ export default function Backfill({
               />
               {results.map((r) => (
                 <div key={r.m.id}>
-                  <Detail t={t} r={r} />
-                  {fg && <LiftTable g={fg} r={r} t={t} />}
+                  <Detail imported={imported} t={t} r={r} />
+                  {fg && !imported && <LiftTable g={fg} r={r} t={t} />}
                 </div>
               ))}
             </>
@@ -967,6 +1150,14 @@ export default function Backfill({
                 )}
               </p>
               <div className="scFields">
+                {imported && (
+                  <p>
+                    {t(
+                      "لأعمال الطرق أدخل الفقرة والإصدار المنطبقين من المواصفات العامة للطرق والجسور حسب العقد.",
+                      "For roads enter the applicable Roads and Bridges clause and edition per contract.",
+                    )}
+                  </p>
+                )}
                 {ref("reference", t("المواصفة ورقمها", "Standard and number"))}
                 {ref("edition", t("الإصدار", "Edition"))}
                 {ref("clause", t("الفقرة", "Clause"))}
@@ -1015,26 +1206,51 @@ export default function Backfill({
                   ),
                 )}
               </div>
-              {s.line.unit === "m3" && g && (
+              {imported && (
+                <ScopeFields
+                  value={s.parts}
+                  edit={(parts) => change({ parts })}
+                  t={t}
+                />
+              )}
+              {s.line.unit === "m3" && g && (!imported || lots) && (
                 <Button
                   variant="outline"
                   onClick={() =>
-                    change({ line: { ...s.line, planned: g.net.toFixed() } })
+                    change({
+                      line: {
+                        ...s.line,
+                        planned: (lots
+                          ? sum(lots.map((r) => r.placed))
+                          : g.net
+                        ).toFixed(),
+                      },
+                    })
                   }
                 >
-                  {t("نسخ المحدول إلى المخطط", "Copy compacted to planned")}
+                  {imported
+                    ? t(
+                        "نسخ المستورد المحدول فقط",
+                        "Copy compacted imported only",
+                      )
+                    : t("نسخ المحدول إلى المخطط", "Copy compacted to planned")}
                 </Button>
               )}
               {tick(
-                floor
+                imported
                   ? t(
-                      "تحققت من فصل ردم الأسس والحفر والسبيس المستقل والخرسانة والعزل والنقل وأي ردم سابق وفق العقد.",
-                      "I checked separation from foundation fill, cut, separate subbase, concrete, insulation, haulage and prior fill.",
+                      "تحققت من عدم تكرار ردم الأسس والأرضيات والسبيس والنقل ومن فصل الفاقد والمرفوض عن استحقاق الدفع.",
+                      "I excluded duplication with foundation fill, floor fill, subbase and transport and separated losses and rejects from payment.",
                     )
-                  : t(
-                      "تحققت من فصل الحفر والخرسانة وردم الأرضيات والإحاطة الرملية والنقل وأي ردم سابق وفق العقد.",
-                      "I checked separation from excavation, concrete, floor fill, sand surround, haulage and prior fill per contract.",
-                    ),
+                  : floor
+                    ? t(
+                        "تحققت من فصل ردم الأسس والحفر والسبيس المستقل والخرسانة والعزل والنقل وأي ردم سابق وفق العقد.",
+                        "I checked separation from foundation fill, cut, separate subbase, concrete, insulation, haulage and prior fill.",
+                      )
+                    : t(
+                        "تحققت من فصل الحفر والخرسانة وردم الأرضيات والإحاطة الرملية والنقل وأي ردم سابق وفق العقد.",
+                        "I checked separation from excavation, concrete, floor fill, sand surround, haulage and prior fill per contract.",
+                      ),
                 s.separate,
                 (separate) => change({ separate }),
               )}

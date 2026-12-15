@@ -293,6 +293,7 @@ function Workspace() {
             "/takeoff/strip",
             "/takeoff/raft",
             "/takeoff/trench",
+            "/takeoff/imported",
             "/takeoff/underfloor",
             "/takeoff/backfill",
             "/takeoff/rock",
@@ -307,7 +308,9 @@ function Workspace() {
                   </p>
                 }
               >
-                {route.path === "/takeoff/underfloor" ? (
+                {route.path === "/takeoff/imported" ? (
+                  <Backfill key="imported" t={t} floor imported />
+                ) : route.path === "/takeoff/underfloor" ? (
                   <Backfill key="floor" t={t} floor />
                 ) : route.path === "/takeoff/backfill" ? (
                   <Backfill t={t} />

@@ -26,10 +26,12 @@ const covers = (t: T) => ({
   other: t("أخرى", "Other"),
 });
 export function Floors({
+  imported = false,
   zones,
   edit,
   t,
 }: {
+  imported?: boolean;
   zones: FloorZone[];
   edit: (a: FloorZone[]) => void;
   t: T;
@@ -37,10 +39,15 @@ export function Floors({
   return (
     <>
       <p>
-        {t(
-          "أدخل الطبقات من الأعلى للأسفل. تُخصم الطبقات المستقلة من منسوب الأرضية. سجّل السبيس مرة واحدة حسب نطاق العقد. لا يثبت الحصر صلاحية التربة أو قدرة التحمل.",
-          "Enter layers from top to bottom. Separate upper layers lower the fill level. Count subbase once per contract. Takeoff does not establish suitability or bearing capacity.",
-        )}
+        {imported
+          ? t(
+              "أدخل حدود الردم ومنسوب التصميم. للمقاطع فقط احذف المنطقة وأضف مساراً. لا تجمع بين منطقتين متداخلتين.",
+              "Enter fill limits and design elevation. For sections only, remove the zone and add an alignment. Keep zones disjoint.",
+            )
+          : t(
+              "أدخل الطبقات من الأعلى للأسفل. تُخصم الطبقات المستقلة من منسوب الأرضية. سجّل السبيس مرة واحدة حسب نطاق العقد. لا يثبت الحصر صلاحية التربة أو قدرة التحمل.",
+              "Enter layers from top to bottom. Separate upper layers lower the fill level. Count subbase once per contract. Takeoff does not establish suitability or bearing capacity.",
+            )}
       </p>
       {zones.map((z, i) => {
         const patch = (p: Partial<FloorZone>) =>
@@ -67,11 +74,17 @@ export function Floors({
             <legend>{z.id}</legend>
             <div className="scFields">
               {field("id", "Zone ID")}
-              {field("shape", t("حدود الأرضية", "Floor footprint"), {
-                box: t("أبعاد", "Dimensions"),
-                polygon: t("إحداثيات", "Coordinates"),
-                direct: t("مساحة مباشرة", "Direct area"),
-              })}
+              {field(
+                "shape",
+                imported
+                  ? t("حدود الردم", "Fill limits")
+                  : t("حدود الأرضية", "Floor footprint"),
+                {
+                  box: t("أبعاد", "Dimensions"),
+                  polygon: t("إحداثيات", "Coordinates"),
+                  direct: t("مساحة مباشرة", "Direct area"),
+                },
+              )}
               {z.shape === "box" ? (
                 <>
                   {field("x", t("أدنى X", "Minimum X"))}
@@ -105,7 +118,9 @@ export function Floors({
               )}
               {field(
                 "finished",
-                t("منسوب الأرضية النهائية", "Finished floor level"),
+                imported
+                  ? t("منسوب التصميم", "Design level")
+                  : t("منسوب الأرضية النهائية", "Finished floor level"),
               )}
               {!direct &&
                 field("surface", t("الأرض الحالية", "Existing ground"), {
@@ -113,8 +128,26 @@ export function Floors({
                   grid: t("شبكة مستطيلة", "Rectangular grid"),
                   tin: "TIN",
                 })}
+              {imported &&
+                (direct || z.surface === "constant") &&
+                tick(
+                  t(
+                    "إدخال سماكة الردم مباشرة",
+                    "Enter fill thickness directly",
+                  ),
+                  z.byHeight,
+                  (byHeight) => patch({ byHeight }),
+                )}
               {direct || z.surface === "constant"
-                ? field("existing", t("منسوب الأرض الحالية", "Existing level"))
+                ? imported && z.byHeight
+                  ? field(
+                      "heightInput",
+                      t("السماكة المحدولة م", "Compacted height m"),
+                    )
+                  : field(
+                      "existing",
+                      t("منسوب الأرض الحالية", "Existing level"),
+                    )
                 : field(
                     "mesh",
                     t(
@@ -125,49 +158,53 @@ export function Floors({
                     true,
                   )}
             </div>
-            <h3>{t("الطبقات فوق الردم", "Above fill")}</h3>
-            {z.upper.map((l, j) => {
-              const update = (p: Partial<typeof l>) =>
-                patch({
-                  upper: z.upper.map((q) => (l === q ? { ...q, ...p } : q)),
-                });
-              return (
-                <div key={j} className="scFields">
-                  <Field
-                    label={t("الطبقة", "Layer")}
-                    value={l.kind}
-                    options={covers(t)}
-                    change={(kind) => update({ kind })}
-                  />
-                  {l.kind === "other" && (
-                    <Field
-                      label={t("الاسم", "Name")}
-                      value={l.name}
-                      change={(name) => update({ name })}
-                    />
-                  )}
-                  <Field
-                    label={t("السماكة م", "Thickness m")}
-                    value={l.thickness}
-                    change={(thickness) => update({ thickness })}
-                  />
-                  <Button
-                    variant="quiet"
-                    onClick={() =>
-                      patch({ upper: z.upper.filter((q) => l !== q) })
-                    }
-                  >
-                    {t("حذف", "Remove")}
-                  </Button>
-                </div>
-              );
-            })}
-            <Button
-              variant="outline"
-              onClick={() => patch({ upper: [...z.upper, upperLayer()] })}
-            >
-              {t("إضافة طبقة علوية", "Add upper layer")}
-            </Button>
+            {!imported && (
+              <>
+                <h3>{t("الطبقات فوق الردم", "Above fill")}</h3>
+                {z.upper.map((l, j) => {
+                  const update = (p: Partial<typeof l>) =>
+                    patch({
+                      upper: z.upper.map((q) => (l === q ? { ...q, ...p } : q)),
+                    });
+                  return (
+                    <div key={j} className="scFields">
+                      <Field
+                        label={t("الطبقة", "Layer")}
+                        value={l.kind}
+                        options={covers(t)}
+                        change={(kind) => update({ kind })}
+                      />
+                      {l.kind === "other" && (
+                        <Field
+                          label={t("الاسم", "Name")}
+                          value={l.name}
+                          change={(name) => update({ name })}
+                        />
+                      )}
+                      <Field
+                        label={t("السماكة م", "Thickness m")}
+                        value={l.thickness}
+                        change={(thickness) => update({ thickness })}
+                      />
+                      <Button
+                        variant="quiet"
+                        onClick={() =>
+                          patch({ upper: z.upper.filter((q) => l !== q) })
+                        }
+                      >
+                        {t("حذف", "Remove")}
+                      </Button>
+                    </div>
+                  );
+                })}
+                <Button
+                  variant="outline"
+                  onClick={() => patch({ upper: [...z.upper, upperLayer()] })}
+                >
+                  {t("إضافة طبقة علوية", "Add upper layer")}
+                </Button>
+              </>
+            )}
             <h3>
               {t(
                 "طبقات الردم، الأخيرة تغطي المتبقي",
@@ -231,7 +268,7 @@ export function Floors({
                 z.confirmed,
                 (confirmed) => patch({ confirmed }),
               )}
-            {zones.length > 1 && (
+            {(imported || zones.length > 1) && (
               <Button
                 variant="quiet"
                 onClick={() => edit(zones.filter((q) => q !== z))}
@@ -267,6 +304,9 @@ export function Tests({
     organic: t("المواد العضوية", "Organic"),
     salts: t("الأملاح", "Salts"),
     sulfate: t("الكبريتات", "Sulfates"),
+    gypsum: t("الجبس", "Gypsum"),
+    moisture: t("الرطوبة", "Moisture"),
+    density: t("الكثافة الجافة", "Dry density"),
     cbr: "CBR",
   };
   return (
@@ -297,6 +337,7 @@ export function Tests({
             }
           />
         );
+        const unit = r.kind === "density" ? " kg/m³" : " %";
         return (
           <div className="scFields" key={i}>
             {field("material", t("رمز الدفعة", "Lot ID"))}
@@ -308,9 +349,9 @@ export function Tests({
                 "Sample, lift and sieve if applicable",
               ),
             )}
-            {field("result", t("النتيجة %", "Result %"))}
-            {field("min", t("الأدنى %", "Min %"))}
-            {field("max", t("الأعلى %", "Max %"))}
+            {field("result", t("النتيجة", "Result") + unit)}
+            {field("min", t("الأدنى", "Min") + unit)}
+            {field("max", t("الأعلى", "Max") + unit)}
             {field(
               "reference",
               t("سند حدود القبول والفقرة", "Limits reference and clause"),
@@ -333,14 +374,14 @@ export function Tests({
             "ID",
             t("الفحص", "Test"),
             t("العينة", "Sample"),
-            "%",
+            t("النتيجة", "Result"),
             t("الحالة", "Status"),
           ]}
           rows={results.map((r) => [
             r.material,
             kinds[r.kind as keyof typeof kinds],
             r.sample,
-            r.result,
+            r.result + (r.kind === "density" ? " kg/m³" : " %"),
             r.passed === null
               ? t("حدود غير موثقة", "Undocumented limits")
               : r.passed
@@ -543,7 +584,7 @@ export function FloorResults({
       <Table
         heads={[
           "ID",
-          t("النهائي م", "FFL m"),
+          t("النهائي م", "Final m"),
           t("أعلى الردم م", "Fill top m"),
           t("الصافي م²", "Net m²"),
           t("أقصى ارتفاع م", "Max height m"),

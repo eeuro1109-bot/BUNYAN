@@ -15,7 +15,7 @@ export type BulkPrior = {
   cells: Cell[];
   unmapped: boolean;
 };
-function sections(f: Footing, text: string, mid: boolean, wet: boolean) {
+export function sections(f: Footing, text: string, mid: boolean, wet: boolean) {
   const lines = text.trim().split(/\n+/);
   const n = f.layers.length;
   const stations = lines.map((line) => {

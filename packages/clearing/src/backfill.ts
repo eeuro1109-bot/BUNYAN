@@ -39,6 +39,7 @@ export const embedded = () => ({
   axis: "x",
 });
 export const fillMaterial = () => ({
+  supply: undefined as import("./imported.ts").SupplyInfo | undefined,
   id: "",
   kind: "",
   compacted: "",
@@ -51,6 +52,7 @@ export const fillMaterial = () => ({
   required: "",
   optimum: "",
   field: "",
+  fieldMoisture: "",
   state: "dry",
   moisture: "",
   target: "",
@@ -270,13 +272,19 @@ export function fillBalance(
         "ρ target = " + max + " × " + required + " / 100 = " + fmt(target),
       );
     const field = m.field ? num(m.field) : null;
+    const sampleMoisture = m.supply ? m.fieldMoisture : m.moisture;
     const dry =
       field && m.state === "wet"
-        ? field.div(percent(m.moisture).add(1))
+        ? field.div(percent(sampleMoisture).add(1))
         : field;
     if (field && m.state === "wet")
       trace.push(
-        "ρ dry = " + field + " / (1 + " + m.moisture + "/100) = " + fmt(dry!),
+        "ρ dry = " +
+          field +
+          " / (1 + " +
+          sampleMoisture +
+          "/100) = " +
+          fmt(dry!),
       );
     const rc = dry && max ? dry.div(max).mul(100) : null;
     if (rc)

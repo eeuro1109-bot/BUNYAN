@@ -36,6 +36,8 @@ export const floorZone = () => ({
   confirmed: false,
   finished: "",
   existing: "",
+  heightInput: "",
+  byHeight: false,
   surface: "constant",
   mesh: "",
   upper: [] as ReturnType<typeof upperLayer>[],
@@ -346,7 +348,11 @@ export function floorChecks(tests: FloorTest[], materials: FillMaterial[]) {
       "تحقق من المادة والعينة وحدود الفحص",
       "Check test material, sample and limits",
     );
-    if (["grading", "organic", "salts", "sulfate"].includes(test.kind))
+    if (test.kind === "density")
+      check(value.gt(0), "الكثافة موجبة", "Density must be positive");
+    if (
+      ["grading", "organic", "salts", "sulfate", "gypsum"].includes(test.kind)
+    )
       check(
         [value, low, high].every((v) => !v || v.lte(100)),
         "النسبة لا تتجاوز 100%",

@@ -374,7 +374,11 @@ export function Boq({ t }: { t: T }) {
       </p>
       {[
         [
-          fillLines.filter((l) => l.floor),
+          fillLines.filter((l) => l.imported),
+          t("الردم بالتربة المستوردة", "Imported fill"),
+        ],
+        [
+          fillLines.filter((l) => l.floor && !l.imported),
           t("الردم تحت الأرضيات", "Underfloor backfilling"),
         ],
         [
@@ -431,6 +435,9 @@ export function Boq({ t }: { t: T }) {
             </div>
           ),
       )}
+      <a href="#/takeoff/imported">
+        {t("الردم بالتربة المستوردة", "Imported fill")}
+      </a>
       <a href="#/takeoff/underfloor">
         {t("الردم تحت الأرضيات", "Underfloor backfilling")}
       </a>
