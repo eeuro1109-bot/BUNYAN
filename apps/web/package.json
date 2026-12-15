@@ -7,8 +7,11 @@
     "build": "vite build"
   },
   "dependencies": {
+    "@bunyan/boq-library": "workspace:*",
+    "@bunyan/calculations": "workspace:*",
     "@bunyan/i18n": "workspace:*",
     "@bunyan/ui": "workspace:*",
+    "@bunyan/units": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

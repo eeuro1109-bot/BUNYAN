@@ -1,0 +1,124 @@
+.lib {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s4);
+  overflow-wrap: anywhere;
+}
+.libHead,
+.libActions,
+.libPath,
+.lib h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  flex-wrap: wrap;
+}
+.libHead {
+  justify-content: space-between;
+}
+.lib h2 svg,
+.libItem bdi:first-child,
+.lib .empty svg {
+  color: var(--accent);
+}
+.lib h2 span,
+.libGrid bdi {
+  background: var(--soft);
+  color: var(--accent);
+  padding: var(--s2);
+  font-size: var(--sm);
+  border-radius: var(--radius);
+}
+.lib h2 {
+  outline: none;
+}
+.libGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: var(--s3);
+}
+.libGrid:empty {
+  display: none;
+}
+.libGrid button {
+  display: flex;
+  justify-content: start;
+  text-align: start;
+  padding: var(--s4);
+  min-height: 4.6rem;
+  gap: var(--s3);
+  font-size: 0.9375rem;
+  background: var(--surface);
+  border: var(--border);
+  box-shadow: var(--shadow);
+}
+.libGrid button:hover {
+  border-color: var(--accent);
+}
+.libGrid bdi {
+  min-width: var(--s10);
+  text-align: center;
+}
+.libGrid svg {
+  margin-inline-start: auto;
+  color: var(--muted);
+  --icon: var(--s4);
+}
+.lib:dir(rtl) .lucide-chevron-right {
+  transform: rotate(180deg);
+}
+.lib p,
+.lib dt,
+.libPath button {
+  color: var(--muted);
+  font-size: var(--sm);
+}
+.libForm,
+.libItem dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s5);
+  align-items: start;
+}
+.libForm h2,
+.libForm .libActions,
+.libForm [role="alert"] {
+  grid-column: 1/-1;
+}
+.libForm [role="alert"] {
+  color: var(--error);
+}
+.lib select {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--control);
+  border-radius: var(--radius);
+  min-height: var(--height);
+  padding-inline: var(--s2);
+  width: 100%;
+  min-width: 0;
+}
+.lib label {
+  min-width: 0;
+}
+.libItem summary {
+  cursor: pointer;
+  font-weight: var(--strong);
+}
+.libItem .libActions {
+  margin-block: var(--s4);
+  justify-content: space-between;
+}
+.libItem dd {
+  margin: 0;
+}
+.libItem dd bdi:first-child {
+  color: inherit;
+}
+@media (max-width: 660px) {
+  .libForm,
+  .libItem dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

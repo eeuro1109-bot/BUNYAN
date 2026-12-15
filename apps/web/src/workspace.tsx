@@ -32,6 +32,7 @@ import "@bunyan/ui/style.css";
 import "./workspace.css";
 import { Mark, usePreferences, type Translate } from "./preferences.tsx";
 import { routes, currentRoute, subscribe, type Route } from "./routes.ts";
+const Library = lazy(() => import("./Library.tsx"));
 const Dashboard = lazy(() => import("./Dashboard.tsx"));
 class Boundary extends Component<{ children: ReactNode; t: Translate }> {
   state = { failed: false };
@@ -43,7 +44,7 @@ class Boundary extends Component<{ children: ReactNode; t: Translate }> {
     return this.state.failed ? (
       <Card>
         <p role="alert">
-          <AlertCircle /> {t("تعذّر تحميل اللوحة", "Dashboard unavailable")}
+          <AlertCircle /> {t("تعذّر تحميل الصفحة", "Page unavailable")}
         </p>
         <Button onClick={() => location.reload()}>
           {t("إعادة المحاولة", "Retry")}
@@ -95,16 +96,17 @@ function Sidebar({
         {routes.map(({ path, label, icon: Icon }) => {
           if (path === "/projects/new") return null;
           const name = t(label[0], label[1]),
-            full = path === "/" ? name : name + " · " + pending;
+            full =
+              path === "/" || path === "/library"
+                ? name
+                : name + " · " + pending;
           return (
             <div
               key={path}
               className={"navItem " + (path === "/settings" ? "settings" : "")}
             >
               {path === "/projects" && (
-                <small>
-                  {t("مساحة العمل", "Workspace")} <span>{pending}</span>
-                </small>
+                <small>{t("مساحة العمل", "Workspace")}</small>
               )}
               <a
                 href={"#" + path}
@@ -115,7 +117,11 @@ function Sidebar({
               >
                 <Icon />
                 <span>{name}</span>
-                {path === "/settings" && <small>{pending}</small>}
+                {full !== name && (
+                  <small title={pending}>
+                    <Construction aria-hidden="true" />
+                  </small>
+                )}
               </a>
             </div>
           );
@@ -263,8 +269,8 @@ function Workspace() {
           open={() => drawer.current?.showModal()}
         />
         <main id="content" tabIndex={-1} ref={main}>
-          {route?.path === "/" ? (
-            <Boundary t={t}>
+          {route?.path === "/" || route?.path === "/library" ? (
+            <Boundary key={route.path} t={t}>
               <Suspense
                 fallback={
                   <p role="status">
@@ -273,7 +279,11 @@ function Workspace() {
                   </p>
                 }
               >
-                <Dashboard t={t} ar={prefs.ar} />
+                {route.path === "/library" ? (
+                  <Library t={t} locale={prefs.locale} />
+                ) : (
+                  <Dashboard t={t} ar={prefs.ar} />
+                )}
               </Suspense>
             </Boundary>
           ) : (
