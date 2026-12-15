@@ -32,6 +32,7 @@ import "@bunyan/ui/style.css";
 import "./workspace.css";
 import { Mark, usePreferences, type Translate } from "./preferences.tsx";
 import { routes, currentRoute, subscribe, type Route } from "./routes.ts";
+const Footings = lazy(() => import("./clearing/Footings.tsx"));
 const Soil = lazy(() => import("./clearing/Topsoil.tsx"));
 const Clearing = lazy(() => import("./clearing/Calculator.tsx"));
 const Boq = lazy(() =>
@@ -99,7 +100,7 @@ function Sidebar({
       </div>
       <nav aria-label={t("الأقسام", "Sections")}>
         {routes.map(({ path, label, icon: Icon }) => {
-          if (path === "/projects/new" || path === "/takeoff/topsoil")
+          if (path === "/projects/new" || path.startsWith("/takeoff/"))
             return null;
           const name = t(label[0], label[1]),
             full = ["/", "/library", "/takeoff", "/boq"].includes(path)
@@ -119,7 +120,7 @@ function Sidebar({
                 title={full}
                 aria-current={
                   route?.path === path ||
-                  (path === "/takeoff" && route?.path === "/takeoff/topsoil")
+                  (path === "/takeoff" && route?.path.startsWith("/takeoff/"))
                     ? "page"
                     : undefined
                 }
@@ -280,9 +281,14 @@ function Workspace() {
         />
         <main id="content" tabIndex={-1} ref={main}>
           {route &&
-          ["/", "/library", "/takeoff", "/boq", "/takeoff/topsoil"].includes(
-            route.path,
-          ) ? (
+          [
+            "/",
+            "/library",
+            "/takeoff",
+            "/boq",
+            "/takeoff/topsoil",
+            "/takeoff/footings",
+          ].includes(route.path) ? (
             <Boundary key={route.path} t={t}>
               <Suspense
                 fallback={
@@ -292,7 +298,9 @@ function Workspace() {
                   </p>
                 }
               >
-                {route.path === "/takeoff/topsoil" ? (
+                {route.path === "/takeoff/footings" ? (
+                  <Footings t={t} />
+                ) : route.path === "/takeoff/topsoil" ? (
                   <Soil t={t} />
                 ) : route.path === "/takeoff" ? (
                   <Clearing t={t} />

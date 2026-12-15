@@ -98,6 +98,7 @@ let state = {
   line: blank,
   lines: [] as Transfer[],
   soilLines: [] as SoilLine[],
+  footingLines: [] as SoilLine[],
 };
 export type State = typeof state;
 const listeners = new Set<() => void>();

@@ -235,7 +235,7 @@ export function Payment({ t, summary }: { t: T; summary: Summary }) {
           l,
           s.lines,
           included,
-          s.soilLines.map((x) => x.id),
+          [...s.soilLines, ...s.footingLines].map((x) => x.id),
         ),
       t,
     );
@@ -345,7 +345,7 @@ export function Payment({ t, summary }: { t: T; summary: Summary }) {
   );
 }
 export function Boq({ t }: { t: T }) {
-  const { lines, soilLines } = useSheet();
+  const { lines, soilLines, footingLines } = useSheet();
   return (
     <Card className="card scBody">
       <h2>{t("الأعمال الترابية", "Earthworks")}</h2>
@@ -355,33 +355,46 @@ export function Boq({ t }: { t: T }) {
           "In-memory schedule. Reloading clears it.",
         )}
       </p>
-      {soilLines.length > 0 && (
-        <>
-          <h3>{t("إزالة التربة السطحية", "Topsoil stripping")}</h3>
-          <Table
-            heads={[
-              "Item ID",
-              "Zone ID",
-              t("الأساس", "Basis"),
-              t("المخطط", "Planned"),
-              t("المنفذ", "Actual"),
-              t("المقبول", "Accepted"),
-              t("العقد", "Contract"),
-              t("الاعتماد", "Approval"),
-            ]}
-            rows={soilLines.map((l) => [
-              l.id,
-              l.zones.join(", "),
-              l.basis,
-              l.planned,
-              l.actual,
-              l.accepted,
-              l.contract,
-              l.approval,
-            ])}
-          />
-        </>
+      {[
+        [soilLines, t("إزالة التربة السطحية", "Topsoil stripping")],
+        [
+          footingLines,
+          t("حفريات الأسس المنفصلة", "Isolated footing excavation"),
+        ],
+      ].map(
+        ([items, title]) =>
+          Array.isArray(items) &&
+          items.length > 0 && (
+            <div key={String(title)}>
+              <h3>{String(title)}</h3>
+              <Table
+                heads={[
+                  "Item ID",
+                  "Zone ID",
+                  t("الأساس", "Basis"),
+                  t("المخطط", "Planned"),
+                  t("المنفذ", "Actual"),
+                  t("المقبول", "Accepted"),
+                  t("العقد", "Contract"),
+                  t("الاعتماد", "Approval"),
+                ]}
+                rows={items.map((l) => [
+                  l.id,
+                  l.zones.join(", "),
+                  l.basis,
+                  l.planned,
+                  l.actual,
+                  l.accepted,
+                  l.contract,
+                  l.approval,
+                ])}
+              />
+            </div>
+          ),
       )}
+      <a href="#/takeoff/footings">
+        {t("حفريات الأسس المنفصلة", "Isolated footing excavation")}
+      </a>
       <a href="#/takeoff/topsoil">
         {t("إزالة التربة السطحية", "Topsoil stripping")}
       </a>
@@ -411,7 +424,8 @@ export function Boq({ t }: { t: T }) {
           ])}
         />
       ) : (
-        !soilLines.length && (
+        !soilLines.length &&
+        !footingLines.length && (
           <p>
             {t(
               "لا توجد كميات مقبولة منقولة بعد",

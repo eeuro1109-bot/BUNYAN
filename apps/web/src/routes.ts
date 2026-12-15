@@ -13,6 +13,11 @@ import {
 } from "@bunyan/ui";
 export const routes = [
   {
+    path: "/takeoff/footings",
+    label: ["حفريات الأسس المنفصلة", "Isolated footing excavation"],
+    icon: Calculator,
+  },
+  {
     path: "/takeoff/topsoil",
     label: ["إزالة التربة السطحية", "Topsoil stripping"],
     icon: Calculator,
