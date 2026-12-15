@@ -184,6 +184,7 @@ export default function Footings({
     raftLines,
     trenchLines,
     bulkLines,
+    fillLines,
   } = useSheet();
   const { forms, mapped, line } = s;
   const [separateBulk, confirmBulk] = useState(false);
@@ -426,6 +427,7 @@ export default function Footings({
           ...raftLines,
           ...trenchLines,
           ...bulkLines,
+          ...fillLines,
         ].map((x) => x.id),
       );
       if (s.actual && line.unit === "m3")

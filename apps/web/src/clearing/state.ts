@@ -103,6 +103,7 @@ let state = {
   stripLines: [] as SoilLine[],
   raftLines: [] as SoilLine[],
   trenchLines: [] as SoilLine[],
+  fillLines: [] as SoilLine[],
   bulkLines: [] as SoilLine[],
 };
 export type State = typeof state;

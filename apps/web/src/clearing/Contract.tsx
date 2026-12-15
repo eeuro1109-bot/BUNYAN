@@ -242,6 +242,7 @@ export function Payment({ t, summary }: { t: T; summary: Summary }) {
             ...s.raftLines,
             ...s.trenchLines,
             ...s.bulkLines,
+            ...s.fillLines,
           ].map((x) => x.id),
         ),
       t,
@@ -360,6 +361,7 @@ export function Boq({ t }: { t: T }) {
     raftLines,
     trenchLines,
     bulkLines,
+    fillLines,
   } = useSheet();
   return (
     <Card className="card scBody">
@@ -371,6 +373,7 @@ export function Boq({ t }: { t: T }) {
         )}
       </p>
       {[
+        [fillLines, t("الردم حول الأسس", "Foundation backfilling")],
         [
           bulkLines.filter((l) => l.rock),
           t("الحفريات الصخرية", "Rock excavation"),
@@ -421,6 +424,9 @@ export function Boq({ t }: { t: T }) {
             </div>
           ),
       )}
+      <a href="#/takeoff/backfill">
+        {t("الردم حول الأسس", "Foundation backfilling")}
+      </a>
       <a href="#/takeoff/rock">{t("الحفريات الصخرية", "Rock excavation")}</a>
       <a href="#/takeoff/bulk">
         {t("الحفريات العامة والكتلية", "General & bulk excavation")}
@@ -471,7 +477,8 @@ export function Boq({ t }: { t: T }) {
         !stripLines.length &&
         !raftLines.length &&
         !trenchLines.length &&
-        !bulkLines.length && (
+        !bulkLines.length &&
+        !fillLines.length && (
           <p>
             {t(
               "لا توجد كميات مقبولة منقولة بعد",

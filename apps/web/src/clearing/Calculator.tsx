@@ -97,6 +97,9 @@ export default function CalculatorPage({ t }: { t: T }) {
           )}
         </p>
       </div>
+      <a href="#/takeoff/backfill">
+        {t("الردم حول الأسس", "Foundation backfilling")} ←
+      </a>
       <a href="#/takeoff/rock">{t("الحفريات الصخرية", "Rock excavation")} ←</a>
       <a href="#/takeoff/bulk">
         {t("الحفريات العامة والكتلية", "General & bulk excavation")} ←

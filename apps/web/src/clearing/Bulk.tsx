@@ -133,6 +133,7 @@ export default function Bulk({ t, rock = false }: { t: T; rock?: boolean }) {
     [message, msg] = useState("");
   const {
     bulkLines,
+    fillLines,
     soilLines,
     footingLines,
     stripLines,
@@ -321,6 +322,7 @@ export default function Bulk({ t, rock = false }: { t: T; rock?: boolean }) {
           ...raftLines,
           ...trenchLines,
           ...bulkLines,
+          ...fillLines,
         ].map((l) => l.id),
       );
       if (actual.value && line.unit === "m3")
