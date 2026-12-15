@@ -76,16 +76,22 @@ function quantity(raw: string) {
   );
   return new D(value);
 }
-export function approve(line: Line, existing: Line[], included: boolean) {
+export function approve(
+  line: Line,
+  existing: Line[],
+  included: boolean,
+  reserved: string[] = [],
+) {
   check(
     line.id.trim() && line.contract.trim() && line.approval.trim(),
     "أدخل رمز البند وسند العقد وقبول المهندس",
     "Item, contract and approval references required",
   );
   check(
-    !existing.some(
-      (l) => l.id.trim() === line.id.trim() || l.work === line.work,
-    ),
+    !reserved.some((id) => id.trim() === line.id.trim()) &&
+      !existing.some(
+        (l) => l.id.trim() === line.id.trim() || l.work === line.work,
+      ),
     "البند أو العمل منقول مسبقاً",
     "Item or work already transferred",
   );

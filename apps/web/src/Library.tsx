@@ -208,6 +208,12 @@ export default function Library({ t, locale }: Props) {
       ) : (
         <>
           {current?.code === "02" && (
+            <a href="#/takeoff/topsoil" className="card">
+              <Layers /> {t("إزالة التربة السطحية", "Topsoil stripping")}{" "}
+              <ChevronRight />
+            </a>
+          )}
+          {current?.code === "02" && (
             <a href="#/takeoff" className="card">
               <Layers />{" "}
               {t(

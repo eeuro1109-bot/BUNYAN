@@ -65,7 +65,7 @@ function Drawing({ r }: { r: Row }) {
     </svg>
   );
 }
-function Zone({ r, t, update }: { r: Row; t: T; update: Patch }) {
+export function Zone({ r, t, update }: { r: Row; t: T; update: Patch }) {
   const field = fields(r, update);
   const shapes = {
     direct: t("مساحة مباشرة", "Direct area"),

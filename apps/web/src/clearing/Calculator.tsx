@@ -97,6 +97,9 @@ export default function CalculatorPage({ t }: { t: T }) {
           )}
         </p>
       </div>
+      <a href="#/takeoff/topsoil">
+        {t("إزالة التربة السطحية", "Topsoil stripping")} ←
+      </a>
       <div className="scLayout">
         <Card className="card scBody">
           <div className="scTabs">

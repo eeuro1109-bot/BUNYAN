@@ -123,7 +123,7 @@ function validate(r: Pair[]) {
     }
   }
 }
-function clippedArea(polys: MultiPolygon) {
+export function clippedArea(polys: MultiPolygon) {
   return sum(
     polys.map(([outer, ...holes]) =>
       shoelace(outer!).minus(sum(holes.map(shoelace))),
@@ -255,6 +255,7 @@ export function site(rows: Row[], confirmed: boolean) {
   const net = gross.minus(deduction);
   return {
     all,
+    outside,
     gross,
     deduction,
     net,

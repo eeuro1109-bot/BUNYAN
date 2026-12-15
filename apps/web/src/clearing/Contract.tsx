@@ -229,7 +229,16 @@ export function Payment({ t, summary }: { t: T; summary: Summary }) {
     } as Record<string, Summary["net"]>
   )[l.unit];
   function submit() {
-    const result = attempt(() => approve(l, s.lines, included), t);
+    const result = attempt(
+      () =>
+        approve(
+          l,
+          s.lines,
+          included,
+          s.soilLines.map((x) => x.id),
+        ),
+      t,
+    );
     if (!result.value) return msg(result.error);
     const { lines, line, ...snapshot } = s;
     set({
@@ -336,18 +345,46 @@ export function Payment({ t, summary }: { t: T; summary: Summary }) {
   );
 }
 export function Boq({ t }: { t: T }) {
-  const { lines } = useSheet();
+  const { lines, soilLines } = useSheet();
   return (
     <Card className="card scBody">
-      <h2>
-        {t("الأعمال الترابية · تنظيف الموقع", "Earthworks · Site clearing")}
-      </h2>
+      <h2>{t("الأعمال الترابية", "Earthworks")}</h2>
       <p>
         {t(
           "جدول مؤقت لهذه الجلسة. يزول عند إعادة التحميل.",
           "In-memory schedule. Reloading clears it.",
         )}
       </p>
+      {soilLines.length > 0 && (
+        <>
+          <h3>{t("إزالة التربة السطحية", "Topsoil stripping")}</h3>
+          <Table
+            heads={[
+              "Item ID",
+              "Zone ID",
+              t("الأساس", "Basis"),
+              t("المخطط", "Planned"),
+              t("المنفذ", "Actual"),
+              t("المقبول", "Accepted"),
+              t("العقد", "Contract"),
+              t("الاعتماد", "Approval"),
+            ]}
+            rows={soilLines.map((l) => [
+              l.id,
+              l.zones.join(", "),
+              l.basis,
+              l.planned,
+              l.actual,
+              l.accepted,
+              l.contract,
+              l.approval,
+            ])}
+          />
+        </>
+      )}
+      <a href="#/takeoff/topsoil">
+        {t("إزالة التربة السطحية", "Topsoil stripping")}
+      </a>
       {lines.length ? (
         <Table
           heads={[
@@ -374,12 +411,14 @@ export function Boq({ t }: { t: T }) {
           ])}
         />
       ) : (
-        <p>
-          {t(
-            "لا توجد كميات مقبولة منقولة بعد",
-            "No accepted quantities transferred yet",
-          )}
-        </p>
+        !soilLines.length && (
+          <p>
+            {t(
+              "لا توجد كميات مقبولة منقولة بعد",
+              "No accepted quantities transferred yet",
+            )}
+          </p>
+        )
       )}
       <a href="#/takeoff">
         {t("حاسبة تنظيف الموقع", "Site clearing calculator")}

@@ -76,6 +76,11 @@ export const show = (n: Num | null | undefined) => (n ? fmt(n) : "—");
 let sequence = 1;
 export const newRow = (prefix: string) =>
   row(prefix + String(++sequence).padStart(2, "0"));
+export type SoilLine = Omit<Line, "work"> & {
+  zones: string[];
+  basis: string;
+  audit: string;
+};
 type Transfer = Line & { audit: string };
 let state = {
   road: false,
@@ -92,6 +97,7 @@ let state = {
   haul: false,
   line: blank,
   lines: [] as Transfer[],
+  soilLines: [] as SoilLine[],
 };
 export type State = typeof state;
 const listeners = new Set<() => void>();

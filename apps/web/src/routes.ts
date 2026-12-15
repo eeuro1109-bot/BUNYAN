@@ -12,6 +12,11 @@ import {
   Settings,
 } from "@bunyan/ui";
 export const routes = [
+  {
+    path: "/takeoff/topsoil",
+    label: ["إزالة التربة السطحية", "Topsoil stripping"],
+    icon: Calculator,
+  },
   { path: "/", label: ["لوحة التحكم", "Dashboard"], icon: LayoutGrid },
   { path: "/projects", label: ["المشاريع", "Projects"], icon: FolderKanban },
   {
