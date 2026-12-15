@@ -1,0 +1,10 @@
+{
+  "name": "@bunyan/boq-library",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@bunyan/calculations": "workspace:*",
+    "@bunyan/units": "workspace:*"
+  }
+}
