@@ -373,7 +373,14 @@ export function Boq({ t }: { t: T }) {
         )}
       </p>
       {[
-        [fillLines, t("الردم حول الأسس", "Foundation backfilling")],
+        [
+          fillLines.filter((l) => l.floor),
+          t("الردم تحت الأرضيات", "Underfloor backfilling"),
+        ],
+        [
+          fillLines.filter((l) => !l.floor),
+          t("الردم حول الأسس", "Foundation backfilling"),
+        ],
         [
           bulkLines.filter((l) => l.rock),
           t("الحفريات الصخرية", "Rock excavation"),
@@ -424,6 +431,9 @@ export function Boq({ t }: { t: T }) {
             </div>
           ),
       )}
+      <a href="#/takeoff/underfloor">
+        {t("الردم تحت الأرضيات", "Underfloor backfilling")}
+      </a>
       <a href="#/takeoff/backfill">
         {t("الردم حول الأسس", "Foundation backfilling")}
       </a>

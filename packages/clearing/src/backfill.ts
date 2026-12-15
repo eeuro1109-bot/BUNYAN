@@ -87,7 +87,7 @@ function box(
     ].map(([u, v]) => [+u!, +v!, +z]);
   return loft(ring(low), ring(high));
 }
-function solid(e: Element) {
+export function solid(e: Element) {
   const z = signed(e.bottom);
   if (e.kind !== "pipe") return box(e, z, z.add(num(e.height)));
   // Equal-area regular polygon preserves the full circular cross-sectional area.
@@ -105,7 +105,7 @@ function solid(e: Element) {
     });
   return loft(ring(0), ring(+num(e.length)));
 }
-function remove(cells: Cell[], mask: Cell) {
+export function remove(cells: Cell[], mask: Cell) {
   return cells.flatMap((c) => (adjacent(c, mask) ? subtract(c, mask) : [c]));
 }
 function sourceCells(source: FillSource) {
@@ -312,25 +312,26 @@ export function fillBalance(
     const lift = num(m.lift),
       lifts = rows.map((r) => {
         const count = r.h.div(lift).ceil(),
-          last = r.h.minus(count.minus(1).mul(lift));
-        trace.push(
-          r.z.id +
-            " · N = ⌈" +
-            fmt(r.h) +
-            " / " +
-            lift +
-            "⌉ = " +
-            count +
-            " · t last = " +
-            fmt(r.h) +
-            " − " +
-            count.minus(1) +
-            " × " +
-            lift +
-            " = " +
-            fmt(last) +
-            " m",
-        );
+          last = count.isZero() ? zero : r.h.minus(count.minus(1).mul(lift));
+        if (count.gt(0))
+          trace.push(
+            r.z.id +
+              " · N = ⌈" +
+              fmt(r.h) +
+              " / " +
+              lift +
+              "⌉ = " +
+              count +
+              " · t last = " +
+              fmt(r.h) +
+              " − " +
+              count.minus(1) +
+              " × " +
+              lift +
+              " = " +
+              fmt(last) +
+              " m",
+          );
         return {
           id: r.z.id,
           count,

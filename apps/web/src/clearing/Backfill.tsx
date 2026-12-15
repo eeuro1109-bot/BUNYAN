@@ -1,6 +1,14 @@
+import { Floors, Tests, FloorResults, LiftTable } from "./Underfloor.tsx";
 import { useId, useMemo, useState } from "react";
 import { Button, Card } from "@bunyan/ui";
 import {
+  floorGeometry,
+  floorBalance,
+  floorChecks,
+  floorZone,
+  floorBand,
+  type FloorTest,
+  type FloorGeometry,
   fillGeometry,
   fillBalance,
   fillZone,
@@ -17,7 +25,11 @@ import { Field, Table, tick } from "./controls.tsx";
 import { slice } from "./slice.ts";
 
 const initialLine = { ...blank, unit: "m3" };
-let draft = {
+let foundationDraft = {
+  floors: [
+    { ...floorZone(), id: "UF01", bands: [{ ...floorBand(), material: "M1" }] },
+  ],
+  tests: [] as FloorTest[],
   zones: [{ ...fillZone(), id: "BF01", material: "M1" }],
   elements: [] as ReturnType<typeof embedded>[],
   materials: [{ ...fillMaterial(), id: "M1" }],
@@ -31,7 +43,8 @@ let draft = {
   scope: "",
   separate: false,
 };
-type Draft = typeof draft;
+type Draft = typeof foundationDraft;
+let floorDraft = foundationDraft;
 type Geometry = ReturnType<typeof fillGeometry>;
 type Result = ReturnType<typeof fillBalance>[number];
 function fields<R extends object>(r: R, patch: (p: Partial<R>) => void) {
@@ -149,10 +162,12 @@ function Section({
   );
 }
 function Material({
+  floor,
   m,
   edit,
   t,
 }: {
+  floor: boolean;
   m: FillMaterial;
   edit: (p: Partial<FillMaterial>) => void;
   t: T;
@@ -173,6 +188,12 @@ function Material({
         {input("id", t("رمز المادة", "Material ID"))}
         {input("kind", t("نوع المادة", "Material"), {
           "": "—",
+          ...(floor
+            ? {
+                subbase: t("سبيس", "Subbase"),
+                other: t("مادة معتمدة أخرى", "Other approved material"),
+              }
+            : {}),
           site: t("تربة الموقع", "Site soil"),
           import: t("تربة مستوردة", "Imported soil"),
           sand: t("رمل", "Sand"),
@@ -254,8 +275,16 @@ function Material({
           {t("موازنة المادة والنقل", "Material balance and haulage")}
         </summary>
         <div className="scFields">
-          {input("available", t("المتاح الجاف كغ", "Available dry kg"))}
-          {input("reuse", t("الصالح للاستخدام %", "Reusable %"))}
+          {input(
+            "available",
+            floor
+              ? t(
+                  "المتاح المعتمد الجاف للدفعة كغ",
+                  "Approved dry stock for this lot kg",
+                )
+              : t("المتاح الجاف كغ", "Available dry kg"),
+          )}
+          {!floor && input("reuse", t("الصالح للاستخدام %", "Reusable %"))}
           {input("haul", t("حمولة المسار", "Transport lot"), {
             "": "—",
             all: t("كامل المطلوب", "All required"),
@@ -361,8 +390,14 @@ function Detail({ r, t }: { r: Result; t: T }) {
     </fieldset>
   );
 }
-export default function Backfill({ t }: { t: T }) {
-  const [s, render] = useState(draft),
+export default function Backfill({
+  t,
+  floor = false,
+}: {
+  t: T;
+  floor?: boolean;
+}) {
+  const [s, render] = useState(floor ? floorDraft : foundationDraft),
     [tab, select] = useState(0),
     [message, msg] = useState("");
   const sheet = useSheet(),
@@ -376,22 +411,42 @@ export default function Backfill({ t }: { t: T }) {
     [footingLines, stripLines, raftLines],
   );
   function change(p: Partial<Draft>) {
-    draft = { ...s, ...p };
-    if (p.zones || p.elements || p.materials) {
+    const draft = { ...s, ...p };
+    if (p.floors || p.tests || p.zones || p.elements || p.materials) {
       draft.line = initialLine;
       draft.separate = false;
     }
+    if (floor) floorDraft = draft;
+    else foundationDraft = draft;
     render(draft);
     msg("");
   }
   const calc = useMemo(
-    () => attempt(() => fillGeometry(s.zones, s.elements, sources), t),
-    [s.zones, s.elements, sources, t],
+    () =>
+      attempt(
+        () =>
+          floor
+            ? floorGeometry(s.floors, s.elements)
+            : fillGeometry(s.zones, s.elements, sources),
+        t,
+      ),
+    [floor, s.floors, s.zones, s.elements, sources, t],
   );
   const g = calc.value;
+  const fg = floor ? (g as FloorGeometry | undefined) : undefined;
+  const tests = attempt(() => floorChecks(s.tests, s.materials), t);
   const balance = useMemo(
-    () => attempt(() => (g ? fillBalance(g, s.materials) : undefined), t),
-    [g, s.materials, t],
+    () =>
+      attempt(
+        () =>
+          fg
+            ? floorBalance(fg, s.materials)
+            : g
+              ? fillBalance(g, s.materials)
+              : undefined,
+        t,
+      ),
+    [fg, g, s.materials, t],
   );
   const results = balance.value;
   const line = fields(s.line, (p) => change({ line: { ...s.line, ...p } })),
@@ -439,26 +494,42 @@ export default function Backfill({ t }: { t: T }) {
         "أكمل بيانات المرجع",
         "Complete reference metadata",
       );
-      const zones = s.zones.map((z) => z.id.trim());
+      if (floor)
+        check(
+          tests.value && tests.value.every((r) => r.passed),
+          "أكمل سند الفحوصات وحدودها وتحقق من مطابقتها",
+          "Document limits and resolve failed tests",
+        );
+      const zones = (floor ? s.floors : s.zones).map((z) => z.id.trim());
       check(
         !fillLines.some((l) => l.zones.some((id) => zones.includes(id))),
         "منطقة منقولة سابقاً",
         "Zone already transferred",
       );
-      fillGeometry(
-        s.zones,
-        s.elements,
-        sources,
-        fillLines.flatMap((l) => JSON.parse(l.audit).cells),
-      );
-      const included = s.zones.some(
-        (z) =>
-          z.source === "prior" &&
-          sources.some(
-            (l) =>
-              l.id === z.item && JSON.parse(l.audit).scope?.fill === "included",
-          ),
-      );
+      if (floor)
+        floorGeometry(
+          s.floors,
+          s.elements,
+          fillLines.flatMap((l) => JSON.parse(l.audit).cells),
+        );
+      else
+        fillGeometry(
+          s.zones,
+          s.elements,
+          sources,
+          fillLines.flatMap((l) => JSON.parse(l.audit).cells),
+        );
+      const included =
+        !floor &&
+        s.zones.some(
+          (z) =>
+            z.source === "prior" &&
+            sources.some(
+              (l) =>
+                l.id === z.item &&
+                JSON.parse(l.audit).scope?.fill === "included",
+            ),
+        );
       const item = approve(
         s.line,
         [],
@@ -474,6 +545,7 @@ export default function Backfill({ t }: { t: T }) {
       );
       return {
         ...item,
+        floor,
         basis: item.unit,
         zones,
         audit: JSON.stringify({ ...s, cells: g.cells }),
@@ -484,7 +556,13 @@ export default function Backfill({ t }: { t: T }) {
     msg(t("نُقل المقبول إلى الجدول", "Accepted quantity transferred"));
   }
   const stats = [
-    [t("حيز الحفر م³", "Excavation zone m³"), f(g?.gross)],
+    ...(floor ? [[t("الحفر المستقل م³", "Separate cut m³"), f(fg?.cut)]] : []),
+    [
+      floor
+        ? t("الردم الإجمالي م³", "Gross fill m³")
+        : t("حيز الحفر م³", "Excavation zone m³"),
+      f(g?.gross),
+    ],
     [t("المشغول م³", "Occupied m³"), f(g?.occupied)],
     [t("المحدول الصافي م³", "Net compacted m³"), f(g?.net)],
     [
@@ -503,7 +581,11 @@ export default function Backfill({ t }: { t: T }) {
     <div className="sc">
       <div className="scTitle">
         <span>02 · {t("الأعمال الترابية", "Earthworks")}</span>
-        <h2>{t("الردم حول الأسس", "Foundation backfilling")}</h2>
+        <h2>
+          {floor
+            ? t("الردم تحت الأرضيات", "Underfloor backfilling")
+            : t("الردم حول الأسس", "Foundation backfilling")}
+        </h2>
         <p>
           {t(
             "الأبعاد والمناسيب بالمتر ضمن مرجع موحد. تُمسح الجلسة بإعادة التحميل.",
@@ -530,7 +612,14 @@ export default function Backfill({ t }: { t: T }) {
               </button>
             ))}
           </div>
-          {tab === 0 && (
+          {tab === 0 && floor && (
+            <Floors
+              zones={s.floors}
+              edit={(floors) => change({ floors })}
+              t={t}
+            />
+          )}
+          {tab === 0 && !floor && (
             <>
               <p>
                 {t(
@@ -722,10 +811,28 @@ export default function Backfill({ t }: { t: T }) {
                   "Use distinct IDs for different materials and Proctor records. Test and approve excavated soil before reuse. Equivalent loose thickness assumes equal area.",
                 )}
               </p>
+              {floor && (
+                <>
+                  <p>
+                    {t(
+                      "خصّص رمز دفعة مختلفاً لكل طبقة ومنطقة، ووزع الكتلة المتاحة بينها مرة واحدة.",
+                      "Use one lot ID per zone and course. Assign each share of approved stock once.",
+                    )}
+                  </p>
+                  <Tests
+                    tests={s.tests}
+                    edit={(tests) => change({ tests })}
+                    results={tests.value}
+                    t={t}
+                  />
+                  {tests.error && <p role="status">{tests.error}</p>}
+                </>
+              )}
               {s.materials.map((m, i) => (
                 <fieldset key={i}>
                   <legend>{m.id}</legend>
                   <Material
+                    floor={floor}
                     m={m}
                     t={t}
                     edit={(p) =>
@@ -761,17 +868,28 @@ export default function Backfill({ t }: { t: T }) {
           )}
           {tab === 3 && g && (
             <>
-              {g.rows.map((r) => (
-                <Section
-                  key={r.z.id}
+              {fg ? (
+                <FloorResults
+                  g={fg}
                   t={t}
-                  row={r}
-                  lift={
-                    s.materials.find((m) => m.id.trim() === r.z.material.trim())
-                      ?.lift ?? ""
-                  }
+                  lifts={Object.fromEntries(
+                    s.materials.map((m) => [m.id.trim(), m.lift]),
+                  )}
                 />
-              ))}
+              ) : (
+                g.rows.map((r) => (
+                  <Section
+                    key={r.z.id}
+                    t={t}
+                    row={r}
+                    lift={
+                      s.materials.find(
+                        (m) => m.id.trim() === r.z.material.trim(),
+                      )?.lift ?? ""
+                    }
+                  />
+                ))
+              )}
               <Table
                 heads={[
                   "Zone",
@@ -833,7 +951,10 @@ export default function Backfill({ t }: { t: T }) {
                 ])}
               />
               {results.map((r) => (
-                <Detail key={r.m.id} t={t} r={r} />
+                <div key={r.m.id}>
+                  <Detail t={t} r={r} />
+                  {fg && <LiftTable g={fg} r={r} t={t} />}
+                </div>
               ))}
             </>
           )}
@@ -905,10 +1026,15 @@ export default function Backfill({ t }: { t: T }) {
                 </Button>
               )}
               {tick(
-                t(
-                  "تحققت من فصل الحفر والخرسانة وردم الأرضيات والإحاطة الرملية والنقل وأي ردم سابق وفق العقد.",
-                  "I checked separation from excavation, concrete, floor fill, sand surround, haulage and prior fill per contract.",
-                ),
+                floor
+                  ? t(
+                      "تحققت من فصل ردم الأسس والحفر والسبيس المستقل والخرسانة والعزل والنقل وأي ردم سابق وفق العقد.",
+                      "I checked separation from foundation fill, cut, separate subbase, concrete, insulation, haulage and prior fill.",
+                    )
+                  : t(
+                      "تحققت من فصل الحفر والخرسانة وردم الأرضيات والإحاطة الرملية والنقل وأي ردم سابق وفق العقد.",
+                      "I checked separation from excavation, concrete, floor fill, sand surround, haulage and prior fill per contract.",
+                    ),
                 s.separate,
                 (separate) => change({ separate }),
               )}
