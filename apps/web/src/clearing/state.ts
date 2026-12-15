@@ -77,6 +77,7 @@ let sequence = 1;
 export const newRow = (prefix: string) =>
   row(prefix + String(++sequence).padStart(2, "0"));
 export type SoilLine = Omit<Line, "work"> & {
+  rock?: boolean;
   zones: string[];
   basis: string;
   audit: string;

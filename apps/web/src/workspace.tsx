@@ -292,6 +292,7 @@ function Workspace() {
             "/takeoff/strip",
             "/takeoff/raft",
             "/takeoff/trench",
+            "/takeoff/rock",
             "/takeoff/bulk",
           ].includes(route.path) ? (
             <Boundary key={route.path} t={t}>
@@ -303,7 +304,9 @@ function Workspace() {
                   </p>
                 }
               >
-                {route.path === "/takeoff/bulk" ? (
+                {route.path === "/takeoff/rock" ? (
+                  <Bulk key="rock" t={t} rock />
+                ) : route.path === "/takeoff/bulk" ? (
                   <Bulk t={t} />
                 ) : route.path === "/takeoff/trench" ? (
                   <Footings key="trench" t={t} trench />

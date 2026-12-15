@@ -1,6 +1,13 @@
+import { RockView, RockFields, MachineFields } from "./Rock.tsx";
 import { useMemo, useState } from "react";
 import { Card, Button } from "@bunyan/ui";
 import {
+  quantity,
+  rockExcavation,
+  rockLayer,
+  equipment,
+  duration,
+  type RockResult,
   bulkExcavation,
   bulkHaul,
   destination,
@@ -34,7 +41,15 @@ const first = {
   byLevel: true,
 };
 const emptyLine = { ...blank, unit: "m3" };
-let draft = {
+const initial = {
+  compare: false,
+  surveyed: [{ ...first, id: "AS01" }],
+  soilOnly: false,
+  machine: equipment(),
+  timing: false,
+  definition: "",
+  report: "",
+  classified: false,
   forms: [first],
   project: "buildings",
   mode: "spatial",
@@ -52,9 +67,21 @@ let draft = {
   source: "",
   edition: "",
   status: "review",
-  scope: { support: "", water: "", haul: "", backfill: "" },
+  scope: {
+    breaking: "",
+    treatment: "",
+    support: "",
+    water: "",
+    haul: "",
+    backfill: "",
+  },
 };
-type Draft = typeof draft;
+type Draft = typeof initial;
+let bulkDraft = initial,
+  rockDraft: Draft = {
+    ...initial,
+    forms: [{ ...first, id: "RK01", layers: [rockLayer()] }],
+  };
 const prior = (rows: SoilLine[]) =>
   rows.map((l) => JSON.parse(l.audit) as Prior);
 type Result = ReturnType<typeof bulkExcavation>;
@@ -100,8 +127,8 @@ function Sections({
     </>
   );
 }
-export default function Bulk({ t }: { t: T }) {
-  const [s, render] = useState(draft),
+export default function Bulk({ t, rock = false }: { t: T; rock?: boolean }) {
+  const [s, render] = useState(rock ? rockDraft : bulkDraft),
     [tab, select] = useState(0),
     [message, msg] = useState("");
   const {
@@ -116,19 +143,28 @@ export default function Bulk({ t }: { t: T }) {
   const spatial = s.mode === "spatial",
     forms = spatial ? s.forms : s.forms.slice(0, 1),
     line = s.line;
+  const sectionLayers =
+    rock && s.soilOnly ? [...forms[0]!.layers, stratum()] : forms[0]!.layers;
   function change(p: Partial<Draft>) {
-    draft = { ...s, ...p };
+    const draft = { ...s, ...p };
     if (
       p.forms ||
+      p.compare !== undefined ||
+      p.surveyed ||
+      p.soilOnly !== undefined ||
       p.mode ||
       p.exclusions !== undefined ||
       p.stations !== undefined ||
       p.wet !== undefined
     ) {
       draft.confirmed = false;
+      draft.classified = false;
       draft.line = emptyLine;
       draft.asBuilt = "";
     }
+    if (p.project || p.ref || p.status) draft.classified = false;
+    if (rock) rockDraft = draft;
+    else bulkDraft = draft;
     render(draft);
     msg("");
   }
@@ -160,9 +196,13 @@ export default function Bulk({ t }: { t: T }) {
             "أدخل سماكة التربة السطحية المحتسبة مسبقاً للمنطقة",
             "Exclude topsoil already billed for this zone",
           );
-        return bulkExcavation(s, existing);
+        return rock ? rockExcavation(s, existing) : bulkExcavation(s, existing);
       }, t),
     [
+      rock,
+      s.compare,
+      s.surveyed,
+      s.soilOnly,
       s.forms,
       s.mode,
       s.exclusions,
@@ -176,12 +216,28 @@ export default function Bulk({ t }: { t: T }) {
   );
   const a = calc.value,
     g = a?.data,
-    actual = attempt(() => (s.asBuilt ? num(s.asBuilt, true) : null), t);
+    geo = a && "geo" in a ? (a.geo as RockResult) : undefined,
+    actual = attempt(
+      () => geo?.measured ?? (s.asBuilt ? num(s.asBuilt, true) : null),
+      t,
+    );
+  const time = attempt(
+      () =>
+        geo && a && s.timing ? duration(s.machine, geo.bank, a.loose) : null,
+      t,
+    ),
+    q = time.value;
   const trips = attempt(
     () => (s.transport && a ? bulkHaul(a.layers, s.targets) : undefined),
     t,
   );
   const scopeNames = {
+    ...(rock
+      ? {
+          breaking: t("التكسير", "Breaking"),
+          treatment: t("المعالجة", "Processing"),
+        }
+      : {}),
     support: t("التدعيم", "Shoring"),
     water: t("نزح المياه", "Dewatering"),
     haul: t("النقل", "Transport"),
@@ -209,10 +265,38 @@ export default function Bulk({ t }: { t: T }) {
         "Complete excavation inputs",
       );
       requireValue(
-        Object.values(s.scope).every(Boolean),
+        Object.keys(scopeNames).every(
+          (k) => s.scope[k as keyof typeof s.scope],
+        ),
         "حدد نطاق العقد",
         "Define the contractual scope",
       );
+      if (rock) {
+        requireValue(
+          geo &&
+            geo.bank.gt(0) &&
+            s.report.trim() &&
+            s.definition.trim() &&
+            s.classified &&
+            forms[0]!.layers.every(
+              (r) =>
+                r.name.trim() &&
+                r.geology?.classification.trim() &&
+                r.geology.method &&
+                (r.geology.method !== "special" || r.geology.approval.trim()),
+            ),
+          "أكمل نوع الصخر والتصنيف والطريقة وسندها وأكد المطابقة مع التقرير والعقد",
+          "Complete rock type, classification, method and approval. Confirm report and contract match",
+        );
+        if (line.unit === "m3")
+          requireValue(
+            quantity(line.accepted).lte(
+              geo.measured ? geo.bank.minus(geo.under!) : geo.bank,
+            ),
+            "المقبول يتجاوز الحفر الصخري ضمن التصميم",
+            "Accepted rock exceeds in-design quantity",
+          );
+      }
       if (s.status === "verified")
         requireValue(
           Object.keys(refs).every((k) => s[k as keyof typeof refs].trim()),
@@ -241,7 +325,7 @@ export default function Bulk({ t }: { t: T }) {
       );
       if (actual.value && line.unit === "m3")
         requireValue(
-          actual.value.eq(num(item.actual, true)),
+          actual.value.eq(quantity(item.actual)),
           "وحّد الحفر المنفذ مع المسح",
           "Reconcile as-built volume",
         );
@@ -250,13 +334,14 @@ export default function Bulk({ t }: { t: T }) {
         forms.every((v) => v.outline === "polygon" || !!(v.cx && v.cy));
       return {
         ...item,
+        rock,
         zones,
         basis: line.unit,
         audit: JSON.stringify({
           ...s,
           forms,
           mapped,
-          cells: "netCells" in g ? g.netCells : [],
+          cells: geo?.cells ?? ("netCells" in g ? g.netCells : []),
         }),
       };
     }, t);
@@ -275,8 +360,8 @@ export default function Bulk({ t }: { t: T }) {
     ],
     [t("المستثنى", "Excluded"), g?.excludedVolume, "m³"],
     [t("الردم النظري", "Design fill"), g?.fill, "m³"],
-    [t("التربة", "Soil"), g?.soil, "m³"],
-    [t("الصخر", "Rock"), g?.rock, "m³"],
+    [t("التربة", "Soil"), rock ? geo?.soil : g?.soil, "m³"],
+    [t("الصخر", "Rock"), rock ? geo?.bank : g?.rock, "m³"],
     [t("فوق المياه", "Above water"), g?.above, "m³"],
     [t("تحت المياه", "Below water"), g?.below, "m³"],
     [t("مياه غير محددة", "Unknown water level"), g?.unknown, "m³"],
@@ -289,23 +374,48 @@ export default function Bulk({ t }: { t: T }) {
     [t("المنفذ", "As built"), actual.value, "m³"],
     [
       t("الحفر الزائد", "Overbreak"),
-      actual.value && g ? D.max(0, actual.value.minus(g.bank)) : null,
+      rock
+        ? geo?.over
+        : actual.value && g
+          ? D.max(0, actual.value.minus(g.bank))
+          : null,
       "m³",
     ],
     [t("النقلات", "Trips"), trips.value?.trips, ""],
     [t("المسافة المحملة", "Loaded distance"), trips.value?.km, "km"],
   ];
+  if (rock) {
+    stats.splice(13, 0, [t("الحفر الناقص", "Underbreak"), geo?.under, "m³"]);
+    if (s.timing)
+      stats.push(
+        [t("الإنتاجية الفعلية", "Effective output"), q?.rate, "m³/h"],
+        [t("زمن التشغيل", "Operating time"), q?.hours, "h"],
+        [t("أيام العمل", "Working days"), q?.days, "d"],
+      );
+  }
   return (
     <div className="sc">
       <div className="scTitle">
         <span>02 · {t("الأعمال الترابية", "Earthworks")}</span>
-        <h2>{t("الحفريات العامة والكتلية", "General & bulk excavation")}</h2>
+        <h2>
+          {rock
+            ? t("الحفريات الصخرية", "Rock excavation")
+            : t("الحفريات العامة والكتلية", "General & bulk excavation")}
+        </h2>
         <p>
           {t(
             "جميع الأبعاد بالمتر. الحصر لا يثبت استقرار الميول. إعادة التحميل تمسح بيانات الجلسة.",
             "Metres throughout. Takeoff does not establish slope stability. Reload clears this session.",
           )}
         </p>
+        {rock && (
+          <p>
+            {t(
+              "حصر كميات فقط. لا يُستخدم للتصميم الجيوتقني أو التشغيلي. تتطلب إعادة الاستخدام للردم أو الركام فحوصات وموافقة هندسية.",
+              "Quantity takeoff only. Geotechnical and operational design are outside scope. Fill and aggregate use require testing and engineering approval.",
+            )}
+          </p>
+        )}
       </div>
       <div className="scLayout">
         <Card className="card scBody">
@@ -363,6 +473,32 @@ export default function Bulk({ t }: { t: T }) {
                   change={(mode) => change({ mode })}
                 />
               </div>
+              {rock && (
+                <>
+                  <p>
+                    {t(
+                      "أدخل حدود الحفر هنا، ثم حدّد الطبقات الصخرية في المواد. تستخدم جميع المناطق الطبقات نفسها ضمن مرجع مساحي موحّد.",
+                      "Define the excavation here, then rock strata in Materials. All zones share the same geology and survey datum.",
+                    )}
+                  </p>
+                  {tick(
+                    t(
+                      "كامل الحفر تربة وصخر فقط. في المقاطع أضف مساحة التربة بعد آخر طبقة صخرية.",
+                      "Only soil and rock occur. In sections append soil area after the last rock layer.",
+                    ),
+                    s.soilOnly,
+                    (soilOnly) => change({ soilOnly }),
+                  )}
+                  {!spatial && (
+                    <p>
+                      {t(
+                        "أدخل مساحات الصخر المقصوصة عند حدود الطبقات والصفر. دون تصنيف كامل يُعرض حفر الصخر وحده.",
+                        "Enter rock areas clipped at layer and zero boundaries. Without complete classification only rock cut is reported.",
+                      )}
+                    </p>
+                  )}
+                </>
+              )}
               {spatial ? (
                 <>
                   <RaftFields
@@ -383,6 +519,38 @@ export default function Bulk({ t }: { t: T }) {
                     }
                     unmapped={existing.unmapped}
                   />
+                  {rock && (
+                    <>
+                      {tick(
+                        t(
+                          "مقارنة مسح التنفيذ بالتصميم لحساب الزائد والناقص",
+                          "Compare as-built survey for overbreak and underbreak",
+                        ),
+                        s.compare,
+                        (compare) => change({ compare }),
+                      )}
+                      {s.compare && (
+                        <fieldset>
+                          <legend>
+                            {t(
+                              "حدود التنفيذ الفعلية",
+                              "As-built excavation limits",
+                            )}
+                          </legend>
+                          <RaftFields
+                            bulk
+                            t={t}
+                            forms={s.surveyed}
+                            edit={(surveyed) => change({ surveyed })}
+                            confirmed={s.confirmed}
+                            confirm={(confirmed) => change({ confirmed })}
+                            prior={false}
+                            unmapped={false}
+                          />
+                        </fieldset>
+                      )}
+                    </>
+                  )}
                   <Field
                     area
                     label={t(
@@ -430,12 +598,10 @@ export default function Bulk({ t }: { t: T }) {
                     area
                     label={
                       "L (m) · Fill (m²) · " +
-                      forms[0]!.layers
-                        .map((_, i) => "A" + (i + 1))
-                        .join(" · ") +
+                      sectionLayers.map((_, i) => "A" + (i + 1)).join(" · ") +
                       (s.wet
                         ? " · " +
-                          forms[0]!.layers
+                          sectionLayers
                             .map((_, i) => "Wet" + (i + 1))
                             .join(" · ")
                         : "")
@@ -458,10 +624,15 @@ export default function Bulk({ t }: { t: T }) {
           {tab === 1 && (
             <>
               <p>
-                {t(
-                  "الطبقات من الأعلى للأسفل. اترك سماكة الطبقة الأخيرة فارغة لملء المتبقي. الحجم المفكك لا يمثل حجماً محدولاً. يتطلب الردم الإنشائي الفحوصات والموافقة الهندسية.",
-                  "Layers run top down. Blank final thickness fills the remaining depth. Loose volumes differ from compacted volumes. Structural reuse requires testing and engineering approval.",
-                )}
+                {rock
+                  ? t(
+                      "أدخل فقط نطاقات الصخر حسب التقرير وتعريف العقد. لا تحدد RQD أو UCS أو RMR الدفع تلقائياً. استخدم شبكة محددة الامتداد للطبقات المحلية. الشبكة المستطيلة بأربعة رؤوس مرتبة والمثلث بثلاثة.",
+                      "Enter rock limits from the report and contract. RQD, UCS and RMR do not determine payment. Use bounded meshes for local strata with four ordered rectangle vertices or three per triangle.",
+                    )
+                  : t(
+                      "الطبقات من الأعلى للأسفل. اترك سماكة الطبقة الأخيرة فارغة لملء المتبقي. الحجم المفكك لا يمثل حجماً محدولاً. يتطلب الردم الإنشائي الفحوصات والموافقة الهندسية.",
+                      "Layers run top down. Blank final thickness fills the remaining depth. Loose volumes differ from compacted volumes. Structural reuse requires testing and engineering approval.",
+                    )}
               </p>
               {tick(
                 t("تخطيط النقل حسب الوجهة", "Plan transport by destination"),
@@ -475,7 +646,7 @@ export default function Bulk({ t }: { t: T }) {
                   change={(targets) => change({ targets })}
                 />
               )}
-              {forms.map((v, i) => {
+              {(rock ? forms.slice(0, 1) : forms).map((v, i) => {
                 const edit = (layers: Footing["layers"]) =>
                   change({
                     forms: s.forms.map((x, k) =>
@@ -493,7 +664,9 @@ export default function Bulk({ t }: { t: T }) {
                           ),
                         );
                       const fields = {
-                        name: t("التصنيف", "Class"),
+                        name: rock
+                          ? t("نوع الصخر", "Rock type")
+                          : t("التصنيف", "Class"),
                         thickness: t("السماكة م", "Thickness m"),
                         density: t(
                           "الكثافة الطبيعية kg/m³",
@@ -513,18 +686,28 @@ export default function Bulk({ t }: { t: T }) {
                       };
                       return (
                         <div className="scFields" key={j}>
-                          <Field
-                            label={t("الطبقة", "Layer") + " " + (j + 1)}
-                            value={r.kind}
-                            options={{
-                              soil: t("تربة", "Soil"),
-                              rock: t("صخر", "Rock"),
-                            }}
-                            change={(kind) => patch({ kind })}
-                          />
+                          {rock ? (
+                            <RockFields
+                              t={t}
+                              r={r}
+                              patch={patch}
+                              index={j}
+                              spatial={spatial}
+                            />
+                          ) : (
+                            <Field
+                              label={t("الطبقة", "Layer") + " " + (j + 1)}
+                              value={r.kind}
+                              options={{
+                                soil: t("تربة", "Soil"),
+                                rock: t("صخر", "Rock"),
+                              }}
+                              change={(kind) => patch({ kind })}
+                            />
+                          )}
                           {(Object.keys(fields) as (keyof typeof fields)[]).map(
                             (k) =>
-                              (spatial || k !== "thickness") && (
+                              ((spatial && !rock) || k !== "thickness") && (
                                 <Field
                                   key={k}
                                   label={fields[k]}
@@ -564,13 +747,45 @@ export default function Bulk({ t }: { t: T }) {
                     })}
                     <Button
                       variant="outline"
-                      onClick={() => edit([...v.layers, stratum()])}
+                      onClick={() =>
+                        edit([...v.layers, rock ? rockLayer() : stratum()])
+                      }
                     >
                       {t("إضافة طبقة", "Add layer")}
                     </Button>
                   </fieldset>
                 );
               })}
+              {rock && (
+                <>
+                  {tick(
+                    t(
+                      "تقدير مدة الحفر الصخري",
+                      "Estimate rock excavation duration",
+                    ),
+                    s.timing,
+                    (timing) => change({ timing }),
+                  )}
+                  {s.timing && (
+                    <>
+                      <MachineFields
+                        e={s.machine}
+                        t={t}
+                        edit={(machine) => change({ machine })}
+                      />
+                      {time.error && <p role="status">{time.error}</p>}
+                      {q && (
+                        <p className="scMath">
+                          Q = {s.machine.rate} × {s.machine.efficiency} ={" "}
+                          {f(q.rate)} m³/h · T = {f(q.v)} / {f(q.rate)} ={" "}
+                          {f(q.hours)} h · {f(q.hours)} / {s.machine.shift} ={" "}
+                          {f(q.days)} d
+                        </p>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
               {a && (
                 <Table
                   heads={[
@@ -662,6 +877,7 @@ export default function Bulk({ t }: { t: T }) {
             <>
               {"zones" in g ? (
                 <>
+                  {geo && <RockView geo={geo} design={g.netCells} t={t} />}
                   <DepthMap data={g} t={t} />
                   <RaftViews data={g} t={t} />
                 </>
@@ -735,13 +951,45 @@ export default function Bulk({ t }: { t: T }) {
                   change={(status) => change({ status })}
                 />
               </div>
+              {rock && (
+                <>
+                  <div className="scFields">
+                    <Field
+                      label={t(
+                        "التقرير الجيوتقني ورقمه وإصداره والفقرة",
+                        "Geotechnical report, number, edition and clause",
+                      )}
+                      value={s.report}
+                      change={(report) => change({ report, classified: false })}
+                    />
+                    <Field
+                      label={t(
+                        "تعريف الصخر التعاقدي وسنده",
+                        "Contractual rock definition and evidence",
+                      )}
+                      value={s.definition}
+                      change={(definition) =>
+                        change({ definition, classified: false })
+                      }
+                    />
+                  </div>
+                  {tick(
+                    t(
+                      "طابقت الطبقات مع التقرير وتعريف العقد واستبعدت الحفر الزائد من الدفع",
+                      "I matched strata to the report and contract and excluded overbreak from payment",
+                    ),
+                    s.classified,
+                    (classified) => change({ classified }),
+                  )}
+                </>
+              )}
               <h3>{t("نطاق سعر الحفر", "Excavation rate scope")}</h3>
               <div className="scFields">
                 {(Object.keys(scopeNames) as (keyof typeof scopeNames)[]).map(
                   (k) => (
                     <Field
                       key={k}
-                      label={scopeNames[k]}
+                      label={scopeNames[k]!}
                       value={s.scope[k]}
                       options={{
                         "": "—",
@@ -753,11 +1001,20 @@ export default function Bulk({ t }: { t: T }) {
                     />
                   ),
                 )}
-                <Field
-                  label={t("الحجم المنفذ بالمسح م³", "Surveyed volume m³")}
-                  value={s.asBuilt}
-                  change={(asBuilt) => change({ asBuilt })}
-                />
+                {!(rock && spatial && s.compare) && (
+                  <Field
+                    label={
+                      rock
+                        ? t(
+                            "الصخر المنفذ م³، لا يكفي لتحديد الزائد والناقص",
+                            "Measured rock m³, insufficient to infer over/underbreak",
+                          )
+                        : t("الحجم المنفذ بالمسح م³", "Surveyed volume m³")
+                    }
+                    value={s.asBuilt}
+                    change={(asBuilt) => change({ asBuilt })}
+                  />
+                )}
                 <Field
                   label={t("وحدة الدفع", "Payment unit")}
                   value={line.unit}
@@ -777,7 +1034,12 @@ export default function Bulk({ t }: { t: T }) {
                   <Button
                     variant="outline"
                     onClick={() =>
-                      change({ line: { ...line, planned: g.bank.toFixed() } })
+                      change({
+                        line: {
+                          ...line,
+                          planned: (geo?.bank ?? g.bank).toFixed(),
+                        },
+                      })
                     }
                   >
                     {t("نسخ الصافي للمخطط", "Copy net to planned")}
@@ -786,7 +1048,12 @@ export default function Bulk({ t }: { t: T }) {
                     <Button
                       variant="outline"
                       onClick={() =>
-                        change({ line: { ...line, actual: s.asBuilt } })
+                        change({
+                          line: {
+                            ...line,
+                            actual: geo?.measured?.toFixed() ?? s.asBuilt,
+                          },
+                        })
                       }
                     >
                       {t("نسخ المسح للمنفذ", "Copy as built")}

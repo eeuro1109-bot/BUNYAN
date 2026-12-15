@@ -13,6 +13,11 @@ import {
 } from "@bunyan/ui";
 export const routes = [
   {
+    path: "/takeoff/rock",
+    label: ["الحفريات الصخرية", "Rock excavation"],
+    icon: Calculator,
+  },
+  {
     path: "/takeoff/bulk",
     label: ["الحفريات العامة والكتلية", "General & bulk excavation"],
     icon: Calculator,

@@ -371,7 +371,14 @@ export function Boq({ t }: { t: T }) {
         )}
       </p>
       {[
-        [bulkLines, t("الحفريات العامة والكتلية", "General & bulk excavation")],
+        [
+          bulkLines.filter((l) => l.rock),
+          t("الحفريات الصخرية", "Rock excavation"),
+        ],
+        [
+          bulkLines.filter((l) => !l.rock),
+          t("الحفريات العامة والكتلية", "General & bulk excavation"),
+        ],
         [
           trenchLines,
           t("حفريات الخنادق والأنابيب", "Trench & pipeline excavation"),
@@ -414,6 +421,7 @@ export function Boq({ t }: { t: T }) {
             </div>
           ),
       )}
+      <a href="#/takeoff/rock">{t("الحفريات الصخرية", "Rock excavation")}</a>
       <a href="#/takeoff/bulk">
         {t("الحفريات العامة والكتلية", "General & bulk excavation")}
       </a>

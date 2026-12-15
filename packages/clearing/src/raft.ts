@@ -675,3 +675,32 @@ export function raftExcavation(
       : null,
   };
 }
+
+// A geological mesh may pinch out or cover only part of the excavation.
+// Reuse the survey triangulation on each tile before clipping to the cut.
+export function rockMesh(f: Footing, trace: string[]) {
+  const blocks: Block[] = [],
+    nodes = new Map<string, string>();
+  const lines = f.mesh.trim().split(/\n+/);
+  validate(lines.length <= 300);
+  for (const line of lines) {
+    const ring = line.split(";").map((raw): Pair => {
+      const [x, y, z, b, ...rest] = split(raw).map(signed);
+      validate(!rest.length && z! >= b!);
+      const key = x + "," + y,
+        levels = z + "," + b;
+      validate(!nodes.has(key) || nodes.get(key) === levels);
+      nodes.set(key, levels);
+      return [x!, y!];
+    });
+    validate(size(ring).gt(0));
+    survey(
+      { ...f, mesh: line, strip: "", projected: true },
+      ring,
+      blocks,
+      trace,
+      [],
+    );
+  }
+  return blocks.map((b) => b.cell);
+}

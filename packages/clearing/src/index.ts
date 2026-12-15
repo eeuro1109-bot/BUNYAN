@@ -8,3 +8,4 @@ export * from "./strip.ts";
 export * from "./raft.ts";
 export * from "./trench.ts";
 export * from "./bulk.ts";
+export * from "./rock.ts";

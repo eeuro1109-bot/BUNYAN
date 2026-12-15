@@ -64,7 +64,7 @@ export type Line = {
   approval: string;
   exception: string;
 };
-function quantity(raw: string) {
+export function quantity(raw: string) {
   const value = raw
     .trim()
     .replace(/[٠-٩۰-۹]/g, (c) => String(c.charCodeAt(0) & 15))

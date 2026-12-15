@@ -110,7 +110,15 @@ function sections(f: Footing, text: string, mid: boolean, wet: boolean) {
     excludedVolume: zero,
   };
 }
-function balance({ key, r, bank }: { key: string; r: Layer; bank: Num }) {
+export function balance({
+  key,
+  r,
+  bank,
+}: {
+  key: string;
+  r: Layer;
+  bank: Num;
+}) {
   const ratio = r.reuse ? num(r.reuse, true).div(100) : null;
   check(
     !ratio || ratio.lte(1),
@@ -164,11 +172,13 @@ export function bulkExcavation(s: BulkInput, prior: BulkPrior) {
       )
     : sections(s.forms[0]!, s.stations, s.mode === "prism", s.wet);
   const layers = data.layers.filter((l) => l.bank.gt(0)).map(balance);
+  return { data, ...materialTotals(layers) };
+}
+export function materialTotals(layers: ReturnType<typeof balance>[]) {
   const total = (
     k: "loose" | "tons" | "reuse" | "disposal" | "reuseMass" | "disposalMass",
   ) => (layers.every((l) => l[k]) ? sum(layers.map((l) => l[k]!)) : null);
   return {
-    data,
     layers,
     loose: total("loose"),
     tons: total("tons"),

@@ -3,6 +3,7 @@ import { soilTrips, soilTruck } from "./topsoil.ts";
 const zero = new D(0);
 const four = () => ["", "", "", ""];
 export const stratum = () => ({
+  geology: undefined as undefined | ReturnType<typeof geology>,
   reuse: "",
   reuseTarget: "",
   dumpTarget: "",
@@ -467,3 +468,18 @@ export function excavationHaul(
     km: sum(loads.map((l) => l.km)),
   };
 }
+
+export const geology = () => ({
+  surface: "levels",
+  top: "",
+  bottom: "",
+  mesh: "",
+  weather: "",
+  fractures: "",
+  classification: "",
+  rqd: "",
+  ucs: "",
+  rmr: "",
+  method: "",
+  approval: "",
+});
