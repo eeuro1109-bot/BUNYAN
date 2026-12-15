@@ -143,7 +143,11 @@ export default function Dashboard({ t, ar }: { t: Translate; ar: boolean }) {
               <a
                 key={path}
                 href={"#" + path}
-                title={t("قيد التطوير", "In development")}
+                title={
+                  ["/takeoff", "/boq", "/library"].includes(path)
+                    ? undefined
+                    : t("قيد التطوير", "In development")
+                }
               >
                 <span>
                   <Icon />

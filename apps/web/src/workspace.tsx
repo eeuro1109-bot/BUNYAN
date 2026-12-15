@@ -32,6 +32,10 @@ import "@bunyan/ui/style.css";
 import "./workspace.css";
 import { Mark, usePreferences, type Translate } from "./preferences.tsx";
 import { routes, currentRoute, subscribe, type Route } from "./routes.ts";
+const Clearing = lazy(() => import("./clearing/Calculator.tsx"));
+const Boq = lazy(() =>
+  import("./clearing/Calculator.tsx").then((m) => ({ default: m.Boq })),
+);
 const Library = lazy(() => import("./Library.tsx"));
 const Dashboard = lazy(() => import("./Dashboard.tsx"));
 class Boundary extends Component<{ children: ReactNode; t: Translate }> {
@@ -96,10 +100,9 @@ function Sidebar({
         {routes.map(({ path, label, icon: Icon }) => {
           if (path === "/projects/new") return null;
           const name = t(label[0], label[1]),
-            full =
-              path === "/" || path === "/library"
-                ? name
-                : name + " · " + pending;
+            full = ["/", "/library", "/takeoff", "/boq"].includes(path)
+              ? name
+              : name + " · " + pending;
           return (
             <div
               key={path}
@@ -269,7 +272,8 @@ function Workspace() {
           open={() => drawer.current?.showModal()}
         />
         <main id="content" tabIndex={-1} ref={main}>
-          {route?.path === "/" || route?.path === "/library" ? (
+          {route &&
+          ["/", "/library", "/takeoff", "/boq"].includes(route.path) ? (
             <Boundary key={route.path} t={t}>
               <Suspense
                 fallback={
@@ -279,7 +283,11 @@ function Workspace() {
                   </p>
                 }
               >
-                {route.path === "/library" ? (
+                {route.path === "/takeoff" ? (
+                  <Clearing t={t} />
+                ) : route.path === "/boq" ? (
+                  <Boq t={t} />
+                ) : route.path === "/library" ? (
                   <Library t={t} locale={prefs.locale} />
                 ) : (
                   <Dashboard t={t} ar={prefs.ar} />

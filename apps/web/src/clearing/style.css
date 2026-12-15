@@ -1,0 +1,152 @@
+.sc,
+.scBody {
+  display: grid;
+  gap: var(--s5);
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+.scTitle {
+  padding: var(--s6);
+  background: var(--navy);
+  border-radius: var(--panel);
+  color: var(--paper);
+}
+.scTitle span,
+.scFlex,
+.scTabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.scTitle span {
+  color: var(--cyan);
+  font-size: var(--sm);
+}
+.scTitle h2 {
+  margin-block: var(--s2);
+  font-size: var(--xl);
+}
+.scTitle p {
+  color: var(--mist);
+  font-size: var(--sm);
+}
+.scLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 28%);
+  gap: var(--s4);
+  align-items: start;
+}
+.scTabs {
+  border-bottom: var(--border);
+  padding-bottom: var(--s3);
+  gap: var(--s1);
+}
+.scTabs button[aria-pressed="true"],
+.scStats dl div:nth-child(3) {
+  color: var(--accent);
+  background: var(--soft);
+}
+.scBody fieldset {
+  border: var(--border);
+  border-radius: var(--radius);
+  padding: var(--s4);
+  min-width: 0;
+  margin: 0;
+}
+.scBody legend,
+.scBody a {
+  color: var(--accent);
+  font-weight: var(--strong);
+}
+.scFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--s4);
+  align-items: end;
+}
+.scBody label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.scBody select,
+.scBody textarea {
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--radius);
+  padding: var(--s2);
+  border: 1px solid var(--control);
+  background: var(--surface);
+  font: inherit;
+  color: inherit;
+  min-height: var(--height);
+}
+.scBody .tick {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.scBody .tick input {
+  width: 1.15rem;
+  flex: none;
+  accent-color: var(--accent);
+}
+.scBody p,
+.scStats p {
+  font-size: var(--sm);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.scDrawing {
+  width: 100%;
+  max-height: 145px;
+  color: var(--accent);
+  background: var(--canvas);
+  border-radius: var(--radius);
+}
+.scBody .scMath,
+.scStats .scError,
+.scBody .scError {
+  padding: var(--s3);
+  background: var(--canvas);
+  border-radius: var(--radius);
+  grid-column: 1/-1;
+}
+.scBody .scMath {
+  direction: ltr;
+  font-family: monospace;
+  color: var(--text);
+}
+.scStats .scError,
+.scBody .scError {
+  color: var(--warning);
+}
+.scStats {
+  position: sticky;
+  top: var(--s3);
+}
+.scStats dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s2);
+  border-bottom: var(--border);
+  font-size: var(--sm);
+}
+.scStats dd {
+  margin: 0;
+  font-weight: var(--strong);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1150px) {
+  .scLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .scStats {
+    position: static;
+  }
+  .scStats dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  }
+}

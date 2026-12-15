@@ -207,6 +207,16 @@ export default function Library({ t, locale }: Props) {
         />
       ) : (
         <>
+          {current?.code === "02" && (
+            <a href="#/takeoff" className="card">
+              <Layers />{" "}
+              {t(
+                "تنظيف الموقع وإزالة المخلفات والغطاء النباتي",
+                "Site Clearing & Grubbing",
+              )}{" "}
+              <ChevronRight />
+            </a>
+          )}
           {current && children.length > 0 && (
             <h3>{t("التصنيفات الفرعية", "Subcategories")}</h3>
           )}

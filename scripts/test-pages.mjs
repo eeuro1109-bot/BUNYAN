@@ -51,7 +51,7 @@ try {
   for (const kind of ["script", "stylesheet", "font"])
     assert(resources.has(kind), kind);
   console.log("Dashboard, JavaScript, CSS and fonts loaded", root.href);
-  await page.locator('.quick a[href="#/boq"]').click();
+  await page.locator('.quick a[href="#/reports"]').click();
   await page.locator(".pending").waitFor();
   await page.reload();
   await page.locator(".pending a").click();
@@ -66,6 +66,41 @@ try {
   );
   assert.equal(await page.locator(".pending").count(), 0);
   await page.reload();
+  await page.locator('[data-code="02"]').click();
+  await page.locator('.lib a[href="#/takeoff"]').click();
+  const calc = page.locator(".scBody");
+  await calc.locator("fieldset select").first().selectOption("rectangle");
+  await calc.getByLabel("L (m)").fill("30");
+  await calc.getByLabel("W (m)").fill("20");
+  await calc.locator(".tick input").check();
+  assert.match(await page.locator(".scStats dd").nth(2).innerText(), /600 m²/);
+  const tab = (name) => calc.getByRole("button", { name, exact: true }).click();
+  await tab("المخلفات");
+  await calc.getByText("إضافة تجمع").click();
+  await calc.getByLabel("Zone ID").selectOption("Z01");
+  await calc.getByLabel("A (m²)").fill("20");
+  await calc.getByLabel("السماكة", { exact: true }).fill("10");
+  await calc.getByLabel(/كثافة حجمية/).fill("750");
+  await calc.getByLabel("مصدر الكثافة").fill("test survey");
+  assert.match(await page.locator(".scStats dd").nth(5).innerText(), /1500 kg/);
+  await tab("النقل");
+  await calc.locator(".tick input").check();
+  for (const [i, v] of ["4", "1", "0.5", "20", "10", "test"].entries())
+    await calc.locator(".scFields input").nth(i).fill(v);
+  assert.match(await page.locator(".scStats dd").last().innerText(), /60 km/);
+  await tab("الكيل والدفع");
+  await calc.getByLabel("Item ID").fill("SC-test");
+  await calc.getByText("نسخ للمخطط").click();
+  await calc.getByText("نسخ للمنفذ").click();
+  await calc.getByLabel("المقبول").fill("590");
+  await calc.getByLabel(/سند بند الدفع/).fill("test clause");
+  await calc.getByLabel(/رقم وثيقة/).fill("test approval");
+  await calc.getByText("نقل المقبول إلى BOQ").click();
+  await calc.locator('a[href="#/boq"]').click();
+  await page.getByText("SC-test").waitFor();
+  assert.match(await page.locator(".scBody tbody").innerText(), /590/);
+  console.log("Clearing calculator and accepted BOQ transfer passed");
+  await page.locator('aside a[href="#/library"]').click();
   await page.locator('[data-code="04"]').click();
   await page.getByRole("button", { name: "إضافة تصنيف فرعي" }).click();
   const fill = (key, text) =>

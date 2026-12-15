@@ -9,6 +9,7 @@
   "dependencies": {
     "@bunyan/boq-library": "workspace:*",
     "@bunyan/calculations": "workspace:*",
+    "@bunyan/clearing": "workspace:*",
     "@bunyan/i18n": "workspace:*",
     "@bunyan/ui": "workspace:*",
     "@bunyan/units": "workspace:*",

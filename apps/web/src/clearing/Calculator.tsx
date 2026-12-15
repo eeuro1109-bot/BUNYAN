@@ -1,0 +1,156 @@
+import { useMemo, useState } from "react";
+import { Card, Layers, Calculator } from "@bunyan/ui";
+import {
+  site,
+  materials,
+  trees,
+  haul,
+  requireValue,
+  type Row,
+} from "@bunyan/clearing";
+import { type T, attempt, useSheet, show } from "./state.ts";
+import { Zones } from "./Zones.tsx";
+import { Planting, Transport, Waste } from "./Waste.tsx";
+import { Payment, Project } from "./Contract.tsx";
+import "./style.css";
+export { Boq } from "./Contract.tsx";
+
+export default function CalculatorPage({ t }: { t: T }) {
+  const [tab, select] = useState(0);
+  const s = useSheet();
+  const check = (rows: Row[]) =>
+    requireValue(
+      rows.every((r) => s.zones.some((z) => z.id === r.zone && !z.reason)),
+      "اختر منطقة موقع صالحة لكل صف",
+      "Select a valid site zone for every row",
+    );
+  const a = useMemo(
+    () => attempt(() => site(s.zones, s.confirmed), t),
+    [s.zones, s.confirmed, t],
+  );
+  const w = attempt(() => {
+    check(s.debris.filter((r) => r.kind !== "hazard"));
+    return materials(s.debris);
+  }, t);
+  const p = attempt(() => {
+    check(s.plants);
+    return trees(s.plants, s.road);
+  }, t);
+  const h = attempt(
+    () => (s.haul && w.value ? haul(w.value, s.truck) : undefined),
+    t,
+  );
+  const summary = {
+    net: a.value?.net,
+    loose: w.value?.loose,
+    volume: w.value?.parts.length ? w.value.volume : undefined,
+    kg: w.value?.kg,
+    trips: h.value?.trips,
+    count: s.plants.length ? p.value?.total : undefined,
+  };
+  const tabs = [
+    t("المساحات", "Areas"),
+    t("المخلفات", "Waste"),
+    t("الأشجار", "Vegetation"),
+    t("النقل", "Haulage"),
+    t("وثائق العقد", "Contract"),
+    t("الكيل والدفع", "Payment"),
+  ];
+  const errors = [a.error, w.error, p.error, w.error || h.error];
+  const stats = [
+    [t("الإجمالي", "Gross"), show(a.value?.gross), "m²"],
+    [t("الاستقطاعات", "Deductions"), show(a.value?.deduction), "m²"],
+    [t("الصافي", "Net"), show(summary.net), "m²"],
+    [t("حجم القياس", "Measured volume"), show(summary.volume), "m³"],
+    [t("الحجم المفكك", "Loose volume"), show(w.value?.loose), "m³"],
+    [t("الكتلة", "Mass"), show(summary.kg), "kg"],
+    [t("الوزن بالطن", "Tonnes"), show(summary.kg?.div(1000)), "t"],
+    [t("إزالة الأشجار", "Trees removed"), show(summary.count), ""],
+    [
+      t("النقلات التقديرية", "Estimated trips"),
+      h.value?.trips.toString() ?? "—",
+      "",
+    ],
+    [t("المسافة المحملة", "Loaded"), show(h.value?.loaded), "km"],
+    [t("ذهاب وإياب", "Round trip"), show(h.value?.round), "km"],
+  ];
+  return (
+    <div className="sc">
+      <div className="scTitle">
+        <span>
+          <Layers /> 02 ·{" "}
+          {t(
+            "الأعمال الترابية والحفريات والردم",
+            "Earthworks, excavation and backfilling",
+          )}
+        </span>
+        <h2>
+          {t(
+            "تنظيف الموقع وإزالة المخلفات والغطاء النباتي",
+            "Site Clearing & Grubbing",
+          )}
+        </h2>
+        <p>
+          {t(
+            "البيانات مؤقتة وتُفقد بإعادة تحميل الصفحة. حدّد نطاق العقد قبل الكيل.",
+            "In-memory only. Reload clears entries. Set contract scope before billing.",
+          )}
+        </p>
+      </div>
+      <div className="scLayout">
+        <Card className="card scBody">
+          <div className="scTabs">
+            {tabs.map((title, i) => (
+              <button
+                key={i}
+                aria-pressed={tab === i}
+                onClick={() => select(i)}
+              >
+                {title}
+              </button>
+            ))}
+          </div>
+          {tab === 0 && <Zones t={t} />}
+          {tab === 1 && <Waste t={t} data={w.value} />}
+          {tab === 2 && <Planting t={t} data={p.value} />}
+          {tab === 3 && <Transport t={t} data={h.value} />}
+          {tab === 4 && <Project t={t} />}
+          {tab === 5 && <Payment t={t} summary={summary} />}
+          {errors[tab] && (
+            <p className="scError" role="status">
+              {errors[tab]}
+            </p>
+          )}
+          {tab === 0 && a.value && <p className="scMath">{a.value.trace}</p>}
+        </Card>
+        <Card className="card scStats">
+          <h2>
+            <Calculator />
+            {t("نتائج الحصر", "Quantities")}
+          </h2>
+          <dl aria-live="polite">
+            {stats.map(([name, value, unit], i) => (
+              <div key={i}>
+                <dt>{name}</dt>
+                <dd dir="ltr">
+                  {value} {unit}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {s.debris.some((r) => r.kind === "hazard") && (
+            <p className="scError">
+              {t("مخلفات خطرة مستبعدة للمراجعة", "Hazardous loads excluded")}
+            </p>
+          )}
+          <p>
+            {t(
+              "قيم هندسية وتقديرية قبل اعتماد الدفع. الشرطـة تعني أن البيانات غير مكتملة.",
+              "Engineering estimates before acceptance. Dashes indicate missing data.",
+            )}
+          </p>
+        </Card>
+      </div>
+    </div>
+  );
+}

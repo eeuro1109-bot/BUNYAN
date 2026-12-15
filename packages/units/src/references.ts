@@ -49,6 +49,25 @@ function missing(id: string, family: string, scope: string): Reference {
   });
 }
 export const references: readonly Reference[] = Object.freeze([
+  // Project-specified identifiers. Edition and official source remain unverified.
+  Object.freeze({
+    ...missing(
+      "iq-civil-300",
+      "م.ب.ع 300",
+      "تنظيف الموقع · البابان الأول والثاني",
+    ),
+    status: "review" as const,
+    number: "300",
+  }),
+  Object.freeze({
+    ...missing(
+      "iq-road-r2",
+      "الطرق والجسور",
+      "تنظيف الموقع للطرق والجسور فقط · R2-01 إلى R2-05",
+    ),
+    status: "review" as const,
+    number: "R2",
+  }),
   missing(
     "iq-standards",
     "IQS",
