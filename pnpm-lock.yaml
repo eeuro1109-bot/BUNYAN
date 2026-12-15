@@ -55,6 +55,12 @@ importers:
         specifier: ^8.4.3
         version: 8.4.3(@types/node@24.19.5)
 
+  packages/calculations:
+    dependencies:
+      '@bunyan/units':
+        specifier: workspace:*
+        version: link:../units
+
   packages/database:
     dependencies:
       pg:
