@@ -289,6 +289,7 @@ function Workspace() {
             "/takeoff/topsoil",
             "/takeoff/footings",
             "/takeoff/strip",
+            "/takeoff/raft",
           ].includes(route.path) ? (
             <Boundary key={route.path} t={t}>
               <Suspense
@@ -299,7 +300,9 @@ function Workspace() {
                   </p>
                 }
               >
-                {route.path === "/takeoff/strip" ? (
+                {route.path === "/takeoff/raft" ? (
+                  <Footings key="raft" t={t} raft />
+                ) : route.path === "/takeoff/strip" ? (
                   <Footings key="strip" t={t} strip />
                 ) : route.path === "/takeoff/footings" ? (
                   <Footings t={t} />

@@ -241,6 +241,21 @@ function isolated(prior: Prior[], origin: P) {
     }
   return masks;
 }
+export function priorCells(pits: Prior[], strips: Prior[], origin: P) {
+  const masks = isolated(
+    pits.filter((p) => p.mapped),
+    origin,
+  );
+  for (const group of strips.filter((p) => p.mapped))
+    for (const f of group.forms)
+      for (const l of route(f, true)) {
+        const blocks = l.mid
+          ? [...cells(l, l.a, l.mid, origin), ...cells(l, l.mid, l.b, origin)]
+          : cells(l, l.a, l.b, origin);
+        masks.push(...blocks.map((b) => b.cell));
+      }
+  return masks;
+}
 export function stripFootings(
   forms: Footing[],
   mapped: boolean,

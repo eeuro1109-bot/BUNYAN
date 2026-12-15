@@ -3,6 +3,7 @@ import { Button, Card } from "@bunyan/ui";
 import {
   footing,
   stripFootings,
+  raftExcavation,
   type Prior,
   stratum,
   excavate,
@@ -18,6 +19,7 @@ import {
 import { Field, Table, tick } from "./controls.tsx";
 import { useSheet, set, blank, attempt, show as f, type T } from "./state.ts";
 import "./style.css";
+import { RaftFields, RaftViews } from "./Raft.tsx";
 import { Stations, StripViews } from "./StripViews.tsx";
 
 type Model = ReturnType<typeof excavate>["models"][number];
@@ -152,20 +154,23 @@ const initial = {
 type Draft = typeof initial;
 const drafts = {
   isolated: initial,
+  raft: { ...initial, mapped: true, forms: [footing("R01")] },
   strip: { ...initial, mapped: true, forms: [footing("S01")] },
 };
 export default function Footings({
   t,
   strip = false,
+  raft = false,
 }: {
   t: T;
   strip?: boolean;
+  raft?: boolean;
 }) {
-  const kind = strip ? "strip" : "isolated";
+  const kind = raft ? "raft" : strip ? "strip" : "isolated";
   const [s, render] = useState(drafts[kind]),
     [tab, select] = useState(0),
     [message, msg] = useState("");
-  const { lines, soilLines, footingLines, stripLines } = useSheet();
+  const { lines, soilLines, footingLines, stripLines, raftLines } = useSheet();
   const { forms, mapped, line } = s;
   function change(p: Partial<Draft>) {
     const draft = { ...s, ...p };
@@ -178,6 +183,11 @@ export default function Footings({
     render(draft);
     msg("");
   }
+  const prior = (items: typeof footingLines) =>
+    items.map((l) => JSON.parse(l.audit) as Prior);
+  const unmapped = [...stripLines, ...footingLines, ...raftLines].some(
+    (l) => !JSON.parse(l.audit).mapped,
+  );
   const calc = useMemo(
     () =>
       attempt(() => {
@@ -190,13 +200,34 @@ export default function Footings({
           "استبعد سماكة التربة السطحية المنقولة مسبقاً",
           "Exclude previously billed topsoil",
         );
+        if (raft)
+          return raftExcavation(
+            forms,
+            s.confirmed,
+            prior(footingLines),
+            prior(stripLines),
+            prior(raftLines).filter(
+              (g) => !g.forms.some((v) => forms.some((x) => x.id === v.id)),
+            ),
+          );
         if (strip) {
           const prior = footingLines.map((l) => JSON.parse(l.audit) as Prior);
           return stripFootings(forms, mapped, s.confirmed, prior);
         }
         return excavate(forms, mapped, s.confirmed);
       }, t),
-    [forms, mapped, s.confirmed, t, soilLines, strip, footingLines],
+    [
+      forms,
+      mapped,
+      s.confirmed,
+      t,
+      soilLines,
+      strip,
+      footingLines,
+      raft,
+      stripLines,
+      raftLines,
+    ],
   );
   const a = calc.value;
   const haul = attempt(
@@ -269,13 +300,31 @@ export default function Footings({
         );
       const zones = forms.map((v) => v.id);
       requireValue(
-        !(strip ? stripLines : footingLines).some((l) =>
+        !(raft ? raftLines : strip ? stripLines : footingLines).some((l) =>
           l.zones.some((id) => zones.includes(id)),
         ),
         "منطقة منقولة مسبقاً",
         "Zone already billed",
       );
-      if (!strip && stripLines.length) {
+      if (!raft && raftLines.length) {
+        for (const g of prior(raftLines)) {
+          const current = [{ forms, mapped }];
+          requireValue(
+            mapped && g.mapped
+              ? raftExcavation(
+                  g.forms,
+                  true,
+                  strip ? [] : current,
+                  strip ? current : [],
+                  [],
+                ).deducted.lte("1e-8")
+              : s.confirmed,
+            "تداخل مع حصيرة منقولة أو لم تؤكد الانفصال",
+            "Overlap with billed raft or separation not confirmed",
+          );
+        }
+      }
+      if (!raft && !strip && stripLines.length) {
         for (const l of stripLines) {
           const prior = JSON.parse(l.audit) as Prior;
           requireValue(
@@ -293,9 +342,13 @@ export default function Footings({
         line,
         [],
         false,
-        [...lines, ...soilLines, ...footingLines, ...stripLines].map(
-          (x) => x.id,
-        ),
+        [
+          ...lines,
+          ...soilLines,
+          ...footingLines,
+          ...stripLines,
+          ...raftLines,
+        ].map((x) => x.id),
       );
       if (s.actual && line.unit === "m3")
         requireValue(
@@ -303,13 +356,29 @@ export default function Footings({
           "وحّد الحجم المنفذ بالمتر المكعب",
           "Reconcile executed volumes",
         );
-      return { ...item, zones, basis: line.unit, audit: JSON.stringify(s) };
+      return {
+        ...item,
+        zones,
+        basis: line.unit,
+        audit: JSON.stringify(
+          raft
+            ? {
+                ...s,
+                mapped: forms.every(
+                  (v) => v.outline === "polygon" || !!(v.cx && v.cy),
+                ),
+              }
+            : s,
+        ),
+      };
     }, t);
     if (!result.value) return msg(result.error);
     set(
-      strip
-        ? { stripLines: [...stripLines, result.value] }
-        : { footingLines: [...footingLines, result.value] },
+      raft
+        ? { raftLines: [...raftLines, result.value] }
+        : strip
+          ? { stripLines: [...stripLines, result.value] }
+          : { footingLines: [...footingLines, result.value] },
     );
     msg(t("نُقلت الكمية المقبولة", "Accepted quantity transferred"));
   }
@@ -344,6 +413,23 @@ export default function Footings({
     [t("النقلات", "Trips"), haul.value?.trips, ""],
     [t("المسافة المحملة", "Loaded distance"), haul.value?.km, "km"],
   ];
+  if (raft) {
+    const d = a && "zones" in a ? a : null;
+    stats.splice(
+      0,
+      5,
+      [t("إجمالي الحفر", "Gross"), d?.raw, "m³"],
+      [t("خصم الحفر السابق", "Prior excavation"), d?.deducted, "m³"],
+      [t("الطبيعي الصافي", "Net bank"), d?.bank, "m³"],
+      [t("تداخل داخلي", "Internal overlap"), d?.overlap, "m³"],
+      [t("منه حفر إضافي", "Of which extra"), d?.extra, "m³"],
+      [t("الجوانب المكشوفة", "Exposed sides"), d?.sides, "m²"],
+      [t("فوق المياه", "Above water"), d?.above, "m³"],
+      [t("تحت المياه", "Below water"), d?.below, "m³"],
+      [t("منسوب المياه مجهول", "Unknown water level"), d?.unknown, "m³"],
+      [t("ردم السطح المستبعد", "Excluded surface fill"), d?.fill, "m³"],
+    );
+  }
   if (strip) {
     const d = a && "legs" in a ? a : null;
     stats.splice(
@@ -364,9 +450,11 @@ export default function Footings({
       <div className="scTitle">
         <span>02 · {t("الأعمال الترابية", "Earthworks")}</span>
         <h2>
-          {strip
-            ? t("حفريات الأسس الشريطية", "Strip footing excavation")
-            : t("حفريات الأسس المنفصلة", "Isolated footing excavation")}
+          {raft
+            ? t("حفريات الأسس الحصيرية", "Raft foundation excavation")
+            : strip
+              ? t("حفريات الأسس الشريطية", "Strip footing excavation")
+              : t("حفريات الأسس المنفصلة", "Isolated footing excavation")}
         </h2>
         <p>
           {t(
@@ -379,7 +467,11 @@ export default function Footings({
         <Card className="card scBody">
           <div className="scTabs">
             {[
-              strip ? t("المسارات", "Routes") : t("الأسس", "Footings"),
+              raft
+                ? t("الحصيرة والحفر الإضافي", "Raft & pits")
+                : strip
+                  ? t("المسارات", "Routes")
+                  : t("الأسس", "Footings"),
               t("الطبقات والنقل", "Layers & haulage"),
               t("الرسومات والحصر", "Drawings & quantities"),
               t("العقد والكيل", "Contract & BOQ"),
@@ -393,7 +485,7 @@ export default function Footings({
               </button>
             ))}
           </div>
-          {tab === 0 && (
+          {tab === 0 && !raft && (
             <>
               {tick(
                 t(
@@ -427,7 +519,20 @@ export default function Footings({
               )}
             </>
           )}
-          {tab < 2 &&
+          {tab === 0 && raft && (
+            <RaftFields
+              forms={forms}
+              t={t}
+              edit={(forms) => change({ forms })}
+              confirmed={s.confirmed}
+              confirm={(confirmed) => change({ confirmed })}
+              unmapped={unmapped}
+              prior={
+                !!(stripLines.length + footingLines.length + raftLines.length)
+              }
+            />
+          )}
+          {(tab === 1 || (!raft && tab === 0)) &&
             forms.map((v, i) => {
               const patch = (p: Partial<Footing>) =>
                 change({
@@ -678,7 +783,7 @@ export default function Footings({
                 </fieldset>
               );
             })}
-          {tab === 0 && (
+          {tab === 0 && !raft && (
             <>
               <Button
                 variant="outline"
@@ -698,6 +803,7 @@ export default function Footings({
                   : t("إضافة مجموعة أسس", "Add footing group")}
               </Button>
               {(!mapped ||
+                raftLines.some((l) => !JSON.parse(l.audit).mapped) ||
                 (strip
                   ? footingLines.some((l) => !JSON.parse(l.audit).mapped)
                   : stripLines.some((l) => !JSON.parse(l.audit).mapped))) &&
@@ -715,8 +821,8 @@ export default function Footings({
             <>
               <p>
                 {t(
-                  "رتب الطبقات من الأعلى للأسفل. في الشريطي اترك سماكة آخر طبقة فارغة لباقي العمق، وفي المنفصل لطبقة وحيدة. اترك رمز التحميل خالياً للفصل، ووحّده للمواد المتوافقة فقط.",
-                  "Enter layers top down. Blank final strip layer fills remaining depth. For isolated pits only a single layer may be blank. Only compatible materials may share a haul code. Blank separates loads.",
+                  "رتب الطبقات من الأعلى للأسفل. في الشريطي والحصيري اترك سماكة آخر طبقة فارغة لباقي العمق، وفي المنفصل لطبقة وحيدة. اترك رمز التحميل خالياً للفصل، ووحّده للمواد المتوافقة فقط.",
+                  "Enter layers top down. Blank final strip or raft layer fills remaining depth. For isolated pits only a single layer may be blank. Only compatible materials may share a haul code. Blank separates loads.",
                 )}
               </p>
               {a && (
@@ -790,6 +896,7 @@ export default function Footings({
               ))}
             </>
           )}
+          {tab === 2 && a && "zones" in a && <RaftViews data={a} t={t} />}
           {tab === 2 && a && "legs" in a && (
             <StripViews data={a} t={t} mapped={mapped} />
           )}

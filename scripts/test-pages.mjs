@@ -67,6 +67,16 @@ try {
   assert.equal(await page.locator(".pending").count(), 0);
   await page.reload();
   await page.locator('[data-code="02"]').click();
+  await page.locator('.lib a[href="#/takeoff/raft"]').click();
+  await page
+    .locator(".scTitle h2")
+    .filter({ hasText: "حفريات الأسس الحصيرية" })
+    .waitFor();
+  await page
+    .getByRole("button", { name: "إضافة بئر أو حفرة أو تغليظ" })
+    .waitFor();
+  await page.locator('aside a[href="#/library"]').click();
+  await page.locator('[data-code="02"]').click();
   await page.locator('.lib a[href="#/takeoff/strip"]').click();
   await page
     .locator(".scTitle h2")

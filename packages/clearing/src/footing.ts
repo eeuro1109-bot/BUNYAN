@@ -11,6 +11,15 @@ export const stratum = () => ({
   group: "",
 });
 export const footing = (id: string) => ({
+  raftType: "main",
+  outline: "rectangle",
+  surface: "constant",
+  mesh: "",
+  boundary: "",
+  projected: false,
+  offsets: "",
+  cx: "",
+  cy: "",
   closed: false,
   variable: false,
   midpoint: false,

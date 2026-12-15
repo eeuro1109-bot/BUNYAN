@@ -38,10 +38,17 @@ export function volume(cell: Cell) {
   );
 }
 // Each ring is ordered left bottom, right bottom, right top, left top.
-export function loft(a: P[], b: P[], start = true, end = true): Cell {
+export function loft(
+  a: P[],
+  b: P[],
+  start = true,
+  end = true,
+  horizontal = false,
+): Cell {
   const centre: P = [0, 0, 0];
   for (const p of [...a, ...b])
-    for (const i of [0, 1, 2] as const) centre[i] += p[i] / 8;
+    for (const i of [0, 1, 2] as const)
+      centre[i] += p[i] / (a.length + b.length);
   function face(points: P[], kind: Face["kind"]): Face {
     const n = vector(points);
     if (dot(n, sub(centre, points[0]!)) > 0) points = [...points].reverse();
@@ -51,8 +58,11 @@ export function loft(a: P[], b: P[], start = true, end = true): Cell {
     face(a, start ? "end" : "other"),
     face(b, end ? "end" : "other"),
     ...a.map((p, i) => {
-      const j = (i + 1) % 4;
-      return face([p, a[j]!, b[j]!, b[i]!], i % 2 ? "side" : "other");
+      const j = (i + 1) % a.length;
+      return face(
+        [p, a[j]!, b[j]!, b[i]!],
+        horizontal || i % 2 ? "side" : "other",
+      );
     }),
   ].filter((f) => area(f.points) > eps * eps);
 }
