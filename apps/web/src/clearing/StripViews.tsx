@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { type stripFootings, type Footing, type Num } from "@bunyan/clearing";
+import {
+  type stripFootings,
+  type trenchExcavation,
+  type Footing,
+  type Num,
+} from "@bunyan/clearing";
 import { Field, Table, tick } from "./controls.tsx";
 import { show as f, type T } from "./state.ts";
 type Data = ReturnType<typeof stripFootings>;
@@ -72,10 +77,12 @@ export function Stations({
 }
 export function StripViews({
   data,
+  pipelines,
   t,
   mapped,
 }: {
   data: Data;
+  pipelines: ReturnType<typeof trenchExcavation>["routes"];
   t: T;
   mapped: boolean;
 }) {
@@ -86,6 +93,7 @@ export function StripViews({
   const station =
     position === "b" ? leg.b : position === "mid" && leg.mid ? leg.mid : leg.a;
   const { m } = station;
+  const route = pipelines.find((r) => r.id === leg.f.id);
   const points = (mapped ? legs : [leg]).map((l) => {
     const sequence = l.mid ? [l.a, l.mid, l.b] : [l.a, l.b];
     const edge = (side: number) =>
@@ -186,6 +194,28 @@ export function StripViews({
               stroke="currentColor"
             />
           ))}
+          {route &&
+            route.pipes.map((p, i) => {
+              const prior = route.pipes
+                .slice(0, i)
+                .reduce((s, q) => s + q.d.toNumber() + q.gap.toNumber(), 0);
+              const radius = (k * p.d.toNumber()) / 2;
+              const center =
+                cx +
+                k * (prior + p.gap.toNumber() - route.span.toNumber() / 2) +
+                radius;
+              const elevation = 185 - radius - k * route.bedding.toNumber();
+              return (
+                <g key={i} stroke="var(--accent)" fill="var(--surface)">
+                  <circle cx={center} cy={elevation} r={radius} />
+                  <circle
+                    cx={center}
+                    cy={elevation}
+                    r={Math.max(0, radius - k * p.wall.toNumber())}
+                  />
+                </g>
+              );
+            })}
           {m.wet?.gt(0) && (
             <path
               d={"M10 " + (185 - k * m.wet.toNumber()) + "h300"}

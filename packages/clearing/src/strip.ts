@@ -261,6 +261,7 @@ export function stripFootings(
   mapped: boolean,
   confirmed: boolean,
   prior: Prior[],
+  trench?: { previous: Prior[] },
 ) {
   check(
     forms.length &&
@@ -289,6 +290,7 @@ export function stripFootings(
         origin,
       )
     : [];
+  if (trench) masks.push(...priorCells([], trench.previous, origin));
   const parts = mapped
     ? legs.flatMap((l) =>
         l.mid
@@ -320,6 +322,12 @@ export function stripFootings(
     isolatedCut = 0,
     shared = 0,
     solid = 0;
+  const waterLevels = new Map(
+    legs.flatMap((l) =>
+      l.layers.map((layer) => [layer.key, l.f.water] as const),
+    ),
+  );
+  const submerged = new Map<string, number>();
   const blockers = [...masks, ...parts.map((p) => p.cell)];
   for (const [i, p] of parts.entries()) {
     const index = i + masks.length;
@@ -354,6 +362,23 @@ export function stripFootings(
         }
       }
     }
+    const level = waterLevels.get(p.key);
+    if (trench && level) {
+      const z = signed(level).toNumber() - origin[2];
+      const wet = pieces.reduce(
+        (v, c) =>
+          v +
+          volume(
+            cut(c, {
+              points: [[0, 0, z]],
+              normal: [0, 0, 1],
+              kind: "other",
+            })[0],
+          ),
+        0,
+      );
+      submerged.set(p.key, (submerged.get(p.key) ?? 0) + wet);
+    }
     net.set(
       p.key,
       (net.get(p.key) ?? 0) + pieces.reduce((v, c) => v + volume(c), 0),
@@ -385,6 +410,21 @@ export function stripFootings(
   const soil = sum(
     layers.filter((l) => l.r.kind === "soil").map((l) => l.bank),
   );
+  // For end-area estimates, apply the clipped wet fraction to each
+  // estimated stratum. Spatial unions already use measured solid volumes.
+  const water = layers.map((l) => {
+    const total = net.get(l.key) ?? 0;
+    const below =
+      submerged.has(l.key) && total > 0
+        ? l.bank.mul(D.min(1, new D(submerged.get(l.key)!).div(total)))
+        : null;
+    return {
+      key: l.key,
+      below,
+      above: below ? l.bank.minus(below) : null,
+      unknown: below ? zero : l.bank,
+    };
+  });
   const manual = sum(
     layers
       .filter((l) => l.r.kind === "soil" && methods.get(l.key) === "manual")
@@ -392,6 +432,7 @@ export function stripFootings(
   );
   return {
     legs,
+    water,
     bank,
     soil,
     manual,

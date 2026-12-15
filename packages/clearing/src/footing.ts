@@ -10,7 +10,23 @@ export const stratum = () => ({
   swell: "",
   group: "",
 });
+export const pipe = () => ({ diameter: "", wall: "", gap: "" });
+export const pipeline = () => ({
+  kind: "route",
+  network: "water",
+  pipes: [pipe()],
+  unit: "mm",
+  bedding: "",
+  manualWidth: false,
+  mode: "straight",
+  grade: "",
+  endGround: "",
+  endInvert: "",
+  bearing: "",
+  useGrade: false,
+});
 export const footing = (id: string) => ({
+  pipeline: pipeline(),
   raftType: "main",
   outline: "rectangle",
   surface: "constant",
