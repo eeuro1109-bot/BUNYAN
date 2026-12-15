@@ -1,0 +1,304 @@
+import {
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useLayoutEffect,
+  lazy,
+  Suspense,
+  Component,
+  type ReactNode,
+} from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Button,
+  Card,
+  Globe,
+  Sun,
+  Moon,
+  Bell,
+  UserRound,
+  Search,
+  Menu,
+  X,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ChevronRight,
+  Home,
+  Construction,
+  LoaderCircle,
+  AlertCircle,
+} from "@bunyan/ui";
+import "@bunyan/ui/style.css";
+import "./workspace.css";
+import { Mark, usePreferences, type Translate } from "./preferences.tsx";
+import { routes, currentRoute, subscribe, type Route } from "./routes.ts";
+const Dashboard = lazy(() => import("./Dashboard.tsx"));
+class Boundary extends Component<{ children: ReactNode; t: Translate }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    const { t } = this.props;
+    return this.state.failed ? (
+      <Card>
+        <p role="alert">
+          <AlertCircle /> {t("تعذّر تحميل اللوحة", "Dashboard unavailable")}
+        </p>
+        <Button onClick={() => location.reload()}>
+          {t("إعادة المحاولة", "Retry")}
+        </Button>
+      </Card>
+    ) : (
+      this.props.children
+    );
+  }
+}
+type ShellProps = { t: Translate; route: Route | undefined };
+function Sidebar({
+  t,
+  route,
+  compact,
+  toggle,
+  mobile = false,
+}: { compact: boolean; toggle: () => void; mobile?: boolean } & ShellProps) {
+  const Fold = mobile ? X : compact ? PanelLeftOpen : PanelLeftClose;
+  const label = mobile
+    ? t("إغلاق القائمة", "Close menu")
+    : compact
+      ? t("توسيع القائمة", "Expand sidebar")
+      : t("طي القائمة", "Collapse sidebar");
+  const pending = t("قيد التطوير", "In development");
+  return (
+    <div className="rail">
+      <div className="railHead">
+        <a
+          className="logo"
+          href="#/"
+          aria-label={t("بنيان", "BUNYAN")}
+          onClick={() => mobile && toggle()}
+        >
+          <Mark />
+          <span>{t("بنيان", "BUNYAN")}</span>
+        </a>
+        <Button
+          variant="quiet"
+          title={label}
+          aria-label={label}
+          aria-expanded={!compact}
+          onClick={toggle}
+        >
+          <Fold />
+        </Button>
+      </div>
+      <nav aria-label={t("الأقسام", "Sections")}>
+        {routes.map(({ path, label, icon: Icon }) => {
+          if (path === "/projects/new") return null;
+          const name = t(label[0], label[1]),
+            full = path === "/" ? name : name + " · " + pending;
+          return (
+            <div
+              key={path}
+              className={"navItem " + (path === "/settings" ? "settings" : "")}
+            >
+              {path === "/projects" && (
+                <small>
+                  {t("مساحة العمل", "Workspace")} <span>{pending}</span>
+                </small>
+              )}
+              <a
+                href={"#" + path}
+                aria-label={full}
+                title={full}
+                aria-current={route?.path === path ? "page" : undefined}
+                onClick={() => mobile && toggle()}
+              >
+                <Icon />
+                <span>{name}</span>
+                {path === "/settings" && <small>{pending}</small>}
+              </a>
+            </div>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}
+function TopBar({
+  prefs,
+  route,
+  open,
+}: {
+  prefs: ReturnType<typeof usePreferences>;
+  route: Route | undefined;
+  open: () => void;
+}) {
+  const { t, ar, setLocale, dark, setDark, themeLabel } = prefs;
+  const placeholder = (s: string) =>
+    s + " · " + t("قيد التطوير", "In development");
+  return (
+    <header className="bar">
+      <Button
+        className="menu"
+        variant="quiet"
+        aria-label={t("فتح القائمة", "Open menu")}
+        onClick={open}
+      >
+        <Menu />
+      </Button>
+      <nav aria-label={t("مسار التنقل", "Breadcrumb")}>
+        <a href="#/">
+          <Home />
+          {t("الرئيسية", "Home")}
+        </a>
+        <ChevronRight />
+        {route?.path === "/projects/new" && (
+          <>
+            <a href="#/projects">{t("المشاريع", "Projects")}</a>
+            <ChevronRight />
+          </>
+        )}
+        <h1 aria-current="page">
+          {route
+            ? t(route.label[0], route.label[1])
+            : t("صفحة غير موجودة", "Page not found")}
+        </h1>
+      </nav>
+      <div className="tools">
+        <button
+          disabled
+          className="futureSearch"
+          title={placeholder(t("البحث", "Search"))}
+        >
+          <Search />
+          {t("البحث في بنيان…", "Search BUNYAN…")}
+        </button>
+        <Button
+          variant="quiet"
+          className="lang"
+          onClick={() => setLocale(ar ? "en" : "ar")}
+        >
+          <Globe />
+          <span lang={ar ? "en" : "ar"}>{t("English", "العربية")}</span>
+        </Button>
+        <Button
+          variant="quiet"
+          className="mode"
+          title={themeLabel}
+          aria-label={themeLabel}
+          onClick={() => setDark(!dark)}
+        >
+          {dark ? <Sun /> : <Moon />}
+        </Button>
+        <button disabled title={placeholder(t("الإشعارات", "Notifications"))}>
+          <Bell />
+        </button>
+        <button
+          disabled
+          className="account"
+          title={placeholder(t("الحساب", "Account"))}
+        >
+          <UserRound />
+        </button>
+      </div>
+    </header>
+  );
+}
+function Workspace() {
+  const prefs = usePreferences(),
+    { t } = prefs;
+  const route = useSyncExternalStore(subscribe, currentRoute);
+  const [compact, setCompact] = useState(false);
+  const drawer = useRef<HTMLDialogElement>(null),
+    main = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    document.title =
+      t("بنيان", "BUNYAN") +
+      " | " +
+      (route ? t(route.label[0], route.label[1]) : "404");
+  }, [route, prefs.locale]);
+  useLayoutEffect(() => {
+    main.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [route]);
+  return (
+    <div className={"workspace" + (compact ? " compact" : "")}>
+      <a
+        className="skip"
+        href="#content"
+        onClick={(e) => {
+          e.preventDefault();
+          main.current?.focus();
+        }}
+      >
+        {t("انتقل للمحتوى", "Skip to content")}
+      </a>
+      <aside>
+        <Sidebar
+          route={route}
+          t={t}
+          compact={compact}
+          toggle={() => setCompact(!compact)}
+        />
+      </aside>
+      <dialog
+        ref={drawer}
+        aria-label={t("الأقسام", "Sections")}
+        onClick={(e) => {
+          if (e.target === drawer.current) drawer.current.close();
+        }}
+      >
+        <Sidebar
+          mobile
+          route={route}
+          t={t}
+          compact={false}
+          toggle={() => drawer.current?.close()}
+        />
+      </dialog>
+      <div className="desk">
+        <TopBar
+          prefs={prefs}
+          route={route}
+          open={() => drawer.current?.showModal()}
+        />
+        <main id="content" tabIndex={-1} ref={main}>
+          {route?.path === "/" ? (
+            <Boundary t={t}>
+              <Suspense
+                fallback={
+                  <p role="status">
+                    <LoaderCircle className="spin" />{" "}
+                    {t("جارٍ التحميل", "Loading")}
+                  </p>
+                }
+              >
+                <Dashboard t={t} ar={prefs.ar} />
+              </Suspense>
+            </Boundary>
+          ) : (
+            <Card className="card pending">
+              <Construction />
+              <h2>
+                {route
+                  ? t("قيد التطوير", "In development")
+                  : t("الصفحة غير موجودة", "Page not found")}
+              </h2>
+              <p>
+                {route &&
+                  t(
+                    "هذه الميزة غير متاحة بعد.",
+                    "This feature is not available yet.",
+                  )}
+              </p>
+              <a href="#/">
+                {t("العودة إلى لوحة التحكم", "Back to dashboard")}
+              </a>
+            </Card>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<Workspace />);

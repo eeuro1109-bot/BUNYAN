@@ -1,0 +1,163 @@
+@import "@fontsource-variable/inter";
+@import "@fontsource/ibm-plex-sans-arabic/arabic-400.css";
+@import "@fontsource/ibm-plex-sans-arabic/arabic-500.css";
+@import "@fontsource/ibm-plex-sans-arabic/arabic-600.css";
+@import "@fontsource/ibm-plex-sans-arabic/arabic-700.css";
+@import "./tokens.css";
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--text);
+  font: var(--base)/1.55 var(--font);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+h2 {
+  font-size: var(--lg);
+}
+h3 {
+  font-size: var(--base);
+}
+svg.lucide {
+  width: var(--icon);
+  height: var(--icon);
+  stroke-width: 1.8;
+  flex: none;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+  border-radius: var(--radius);
+  min-height: var(--height);
+}
+button,
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  font-weight: var(--strong);
+  font-size: var(--sm);
+}
+button {
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: var(--s2) var(--s4);
+}
+button:hover {
+  background: var(--soft);
+  color: var(--accent);
+}
+button:active:enabled {
+  transform: translateY(1px);
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+button[data-variant="primary"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+button[data-variant="primary"]:enabled:hover {
+  background: var(--hover);
+}
+button[data-variant="outline"],
+input {
+  border: 1px solid var(--control);
+}
+:focus-visible {
+  outline: var(--ring);
+  outline-offset: 3px;
+}
+label {
+  display: grid;
+  gap: var(--s2);
+  font-weight: var(--medium);
+  font-size: var(--sm);
+}
+input {
+  background: var(--surface);
+  padding-inline: var(--s3);
+  min-width: 0;
+  width: 100%;
+}
+input::placeholder {
+  color: var(--muted);
+}
+.card {
+  background: var(--surface);
+  border: var(--border);
+  border-radius: var(--panel);
+  box-shadow: var(--shadow);
+  padding: var(--pad);
+  min-width: 0;
+}
+.scroll {
+  overflow: auto;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  white-space: nowrap;
+  text-align: start;
+  font-size: var(--sm);
+}
+th,
+td {
+  padding: var(--s3) var(--s4);
+  border-bottom: var(--border);
+  text-align: start;
+}
+th {
+  background: var(--canvas);
+  color: var(--muted);
+}
+td.numeric,
+th.numeric {
+  text-align: end;
+}
+tbody tr:hover {
+  background: var(--soft);
+}
+.badge {
+  border-radius: var(--pill);
+  padding: var(--s1) var(--s3);
+  font-size: var(--xs);
+  background: color-mix(in srgb, currentColor 8%, var(--surface));
+}
+.badge svg {
+  --icon: 1rem;
+}
+[data-tone="success"] {
+  color: var(--success);
+}
+[data-tone="warning"] {
+  color: var(--warning);
+}
+[data-tone="error"] {
+  color: var(--error);
+}
+[data-tone="info"] {
+  color: var(--info);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spin {
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
