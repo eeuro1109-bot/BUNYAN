@@ -173,7 +173,7 @@ export const concreteWorks = {
       wastagePercentage: 5,
       wastageRangePercentage: [5, 7],
       diametersMm: [10, 12, 16, 20, 25],
-      requiredInputs: ["diameterMm", "lengthM", "count", "massKgPerM"],
+      requiredInputs: ["diameterMm", "lengthM", "count"],
     },
     {
       id: "formwork",

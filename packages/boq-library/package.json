@@ -5,6 +5,7 @@
   "exports": "./src/index.ts",
   "dependencies": {
     "@bunyan/calculations": "workspace:*",
-    "@bunyan/units": "workspace:*"
+    "@bunyan/units": "workspace:*",
+    "decimal.js": "10.6.0"
   }
 }

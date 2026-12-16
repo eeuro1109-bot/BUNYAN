@@ -75,6 +75,9 @@ importers:
       '@bunyan/units':
         specifier: workspace:*
         version: link:../units
+      decimal.js:
+        specifier: 10.6.0
+        version: 10.6.0
 
   packages/calculations:
     dependencies:

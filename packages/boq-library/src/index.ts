@@ -182,3 +182,4 @@ export {
   initialConcreteWorksState,
   type ConcreteWorksState,
 } from "./concrete.ts";
+export * from "./concrete-engine.ts";
