@@ -1,4 +1,6 @@
 import {
+  concreteWorks,
+  initialConcreteWorksState,
   createLibrary,
   type Category,
   type Item,
@@ -52,3 +54,10 @@ export function nextCode(parent: Category, category: boolean) {
   return null;
 }
 export type Editor = { kind: "category" | "item"; previous?: Item };
+
+export const divisionModels = {
+  [concreteWorks.categoryId]: {
+    schema: concreteWorks,
+    initialState: initialConcreteWorksState,
+  },
+} as const;

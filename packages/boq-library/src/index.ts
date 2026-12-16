@@ -177,3 +177,8 @@ export function createLibrary({
     },
   });
 }
+export {
+  concreteWorks,
+  initialConcreteWorksState,
+  type ConcreteWorksState,
+} from "./concrete.ts";
