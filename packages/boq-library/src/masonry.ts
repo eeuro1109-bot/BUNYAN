@@ -43,7 +43,7 @@ export const masonryWorks = {
     clause: null,
     document: "المواصفات الفنية العامة لأعمال البناء في العراق",
   },
-  deductionTypes: ["فتحة باب", "فتحة شباك", "عتبة خرسانية"],
+  deductionTypes: ["فتحة باب", "فتحة شباك", "عتبة خرسانية", "جسر ربط"],
   items: [
     {
       ...full,
