@@ -32,6 +32,8 @@ import "@bunyan/ui/style.css";
 import "./workspace.css";
 import { Mark, usePreferences, type Translate } from "./preferences.tsx";
 import { routes, currentRoute, subscribe, type Route } from "./routes.ts";
+import type { ConcreteEntry } from "./concrete/model.ts";
+const Concrete = lazy(() => import("./concrete/Concrete.tsx"));
 const Compaction = lazy(() => import("./clearing/Compaction.tsx"));
 const Site = lazy(() => import("./clearing/Site.tsx"));
 const Backfill = lazy(() => import("./clearing/Backfill.tsx"));
@@ -226,6 +228,7 @@ function TopBar({
   );
 }
 function Workspace() {
+  const [concrete, setConcrete] = useState<ConcreteEntry[]>([]);
   const prefs = usePreferences(),
     { t } = prefs;
   const route = useSyncExternalStore(subscribe, currentRoute);
@@ -295,6 +298,7 @@ function Workspace() {
             "/takeoff/strip",
             "/takeoff/raft",
             "/takeoff/trench",
+            "/takeoff/concrete",
             "/takeoff/compaction",
             "/takeoff/grading",
             "/takeoff/subbase",
@@ -313,7 +317,21 @@ function Workspace() {
                   </p>
                 }
               >
-                {route.path === "/takeoff/compaction" ? (
+                {route.path === "/takeoff/concrete" ? (
+                  <Concrete
+                    entries={concrete}
+                    onAddItem={(entry) =>
+                      setConcrete((prev) =>
+                        prev.some((x) => x.id === entry.id)
+                          ? prev.map((x) => (x.id === entry.id ? entry : x))
+                          : [...prev, entry],
+                      )
+                    }
+                    onRemove={(id) =>
+                      setConcrete((prev) => prev.filter((x) => x.id !== id))
+                    }
+                  />
+                ) : route.path === "/takeoff/compaction" ? (
                   <Compaction t={t} />
                 ) : route.path === "/takeoff/grading" ? (
                   <Site t={t} />

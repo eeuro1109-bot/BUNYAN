@@ -284,6 +284,16 @@ export default function Library({ t, locale }: Props) {
               <ChevronRight />
             </a>
           )}
+          {current?.code === "04" && (
+            <a className="card" href="#/takeoff/concrete">
+              <Layers />{" "}
+              {t(
+                "حاسبة الأعمال الخرسانية · 12 بنداً",
+                "Concrete calculator · 12 items",
+              )}{" "}
+              <ChevronRight />
+            </a>
+          )}
           {current && children.length > 0 && (
             <h3>{t("التصنيفات الفرعية", "Subcategories")}</h3>
           )}
@@ -300,7 +310,7 @@ export default function Library({ t, locale }: Props) {
               </button>
             ))}
           </div>
-          {current && (
+          {current && (current.code !== "04" || items.length > 0) && (
             <>
               <h3>
                 {t("البنود", "Items")} ({items.length})
