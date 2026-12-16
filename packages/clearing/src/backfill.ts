@@ -1,3 +1,11 @@
+import {
+  dryDensity,
+  relativeCompaction,
+  targetDensity,
+  liftLayout,
+  looseThickness,
+  moistureWater,
+} from "./compaction/physics.ts";
 import { D, num, sum, fmt, requireValue as check, type Num } from "./common.ts";
 import {
   loft,
@@ -267,7 +275,7 @@ export function fillBalance(
       );
       if (m.optimum) num(m.optimum, true);
     }
-    const target = max && required ? max.mul(required).div(100) : null;
+    const target = max && required ? targetDensity(max, required) : null;
     if (target)
       trace.push(
         "ρ target = " + max + " × " + required + " / 100 = " + fmt(target),
@@ -276,7 +284,7 @@ export function fillBalance(
     const sampleMoisture = m.supply ? m.fieldMoisture : m.moisture;
     const dry =
       field && m.state === "wet"
-        ? field.div(percent(sampleMoisture).add(1))
+        ? dryDensity(field, num(sampleMoisture, true))
         : field;
     if (field && m.state === "wet")
       trace.push(
@@ -287,7 +295,7 @@ export function fillBalance(
           "/100) = " +
           fmt(dry!),
       );
-    const rc = dry && max ? dry.div(max).mul(100) : null;
+    const rc = dry && max ? relativeCompaction(dry, max) : null;
     if (rc)
       trace.push(
         "RC = " + fmt(dry!) + " / " + max + " × 100 = " + fmt(rc) + "%",
@@ -323,8 +331,7 @@ export function fillBalance(
     );
     const lift = num(m.lift),
       lifts = rows.map((r) => {
-        const count = r.h.div(lift).ceil(),
-          last = count.isZero() ? zero : r.h.minus(count.minus(1).mul(lift));
+        const { count, last } = liftLayout(r.h, lift);
         if (count.gt(0))
           trace.push(
             r.z.id +
@@ -349,21 +356,17 @@ export function fillBalance(
           count,
           last,
           lift,
-          loose: lift.mul(density).div(looseDensity),
-          lastLoose: last.mul(density).div(looseDensity),
+          loose: looseThickness(lift, density, looseDensity),
+          lastLoose: looseThickness(last, density, looseDensity),
         };
       });
     const w = m.moisture ? percent(m.moisture) : null;
     const delta = m.target ? percent(m.target).minus(w ?? zero) : null;
     check(!delta || w, "أدخل الرطوبة الفعلية", "Enter actual moisture");
-    const water = delta ? mass.mul(D.max(0, delta)) : null;
     const rhoWater = m.waterDensity ? num(m.waterDensity) : null;
-    check(!water?.gt(0) || rhoWater, "أدخل كثافة الماء", "Enter water density");
-    const waterVolume = water
-      ? water.isZero()
-        ? zero
-        : water.div(rhoWater!)
-      : null;
+    const { water, waterVolume } = delta
+      ? moistureWater(mass, delta, rhoWater)
+      : { water: null, waterVolume: null };
     if (water)
       trace.push(
         "M water = " +

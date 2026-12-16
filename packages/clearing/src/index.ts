@@ -14,3 +14,21 @@ export * from "./underfloor.ts";
 export * from "./imported.ts";
 export * from "./subbase.ts";
 export * from "./site.ts";
+export {
+  densityReading,
+  compactionBalance,
+  liftLayout,
+  looseThickness,
+  dryDensity,
+  targetDensity,
+  relativeCompaction,
+  moistureWater,
+  type MoistureSample,
+  type SoilInput,
+  type SoilBalanceInput,
+  type DensityInput,
+  type SoilState,
+  soilStates,
+} from "./compaction/physics.ts";
+export * from "./compaction/laboratory.ts";
+export * from "./compaction/plan.ts";

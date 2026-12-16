@@ -83,17 +83,27 @@ export function approve(
   reserved: string[] = [],
 ) {
   check(
+    !existing.some((l) => l.work === line.work),
+    "العمل منقول مسبقاً",
+    "Work already transferred",
+  );
+  validatePayment(line, included, [...reserved, ...existing.map((l) => l.id)]);
+  return { ...line };
+}
+export function validatePayment(
+  line: Omit<Line, "work"> & { work: Line["work"] | "compaction" },
+  included: boolean,
+  reserved: string[],
+) {
+  check(
     line.id.trim() && line.contract.trim() && line.approval.trim(),
     "أدخل رمز البند وسند العقد وقبول المهندس",
     "Item, contract and approval references required",
   );
   check(
-    !reserved.some((id) => id.trim() === line.id.trim()) &&
-      !existing.some(
-        (l) => l.id.trim() === line.id.trim() || l.work === line.work,
-      ),
-    "البند أو العمل منقول مسبقاً",
-    "Item or work already transferred",
+    !reserved.some((id) => id.trim() === line.id.trim()),
+    "البند منقول مسبقاً",
+    "Item already transferred",
   );
   if (included)
     check(
@@ -130,5 +140,4 @@ export function approve(
     "النقلات للنقل فقط",
     "Trips are for hauling only",
   );
-  return { ...line };
 }
