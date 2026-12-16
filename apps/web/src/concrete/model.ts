@@ -171,7 +171,8 @@ export function totals(rows: ConcreteEntry[]) {
     rows.reduce((acc, x) => acc.plus(get(x) ?? 0), netQuantity(0, 0, 0).net);
   return {
     net: sum((x) => x.volume),
-    total: sum((x) => x.supplied),
+    wetM3: sum((x) => x.mix?.wetM3),
+    dryM3: sum((x) => x.mix?.dryM3),
     bags: sum((x) => x.mix?.bags50Kg),
     sand: sum((x) => x.mix?.sandM3),
     gravel: sum((x) => x.mix?.gravelM3),

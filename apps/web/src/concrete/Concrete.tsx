@@ -354,7 +354,11 @@ export default function Concrete({ entries, onAddItem, onRemove }: Props) {
           <Metric label="الكمية الصافية" value={live?.result.net} unit={unit} />
           {item.id !== "formwork" && (
             <Metric
-              label="الكمية مع الهدر"
+              label={
+                unit === "م³"
+                  ? "حجم الخرسانة الرطبة مع الهدر"
+                  : "الكمية مع الهدر"
+              }
               value={live?.result.total}
               unit={unit}
             />
@@ -363,8 +367,17 @@ export default function Concrete({ entries, onAddItem, onRemove }: Props) {
             <>
               <h4>المواد مع الهدر</h4>
               {unit !== "م³" && (
-                <Metric label="الخرسانة" value={live?.supplied} unit="م³" />
+                <Metric
+                  label="حجم الخرسانة الرطبة"
+                  value={live?.mix?.wetM3}
+                  unit="م³"
+                />
               )}
+              <Metric
+                label="الحجم الجاف للخلطة"
+                value={live?.mix?.dryM3}
+                unit="م³"
+              />
               <Metric
                 label="السمنت"
                 value={live?.mix?.bags50Kg}
@@ -400,7 +413,8 @@ export default function Concrete({ entries, onAddItem, onRemove }: Props) {
           {(
             [
               ["net", "صافي الخرسانة", "م³"],
-              ["total", "مع الهدر", "م³"],
+              ["wetM3", "الخرسانة الرطبة مع الهدر", "م³"],
+              ["dryM3", "الحجم الجاف مع الهدر", "م³"],
               ["bags", "السمنت", "كيس"],
               ["sand", "الرمل", "م³"],
               ["gravel", "الحصى", "م³"],
@@ -421,6 +435,15 @@ export default function Concrete({ entries, onAddItem, onRemove }: Props) {
               </strong>
               <br />
               {x.draft.fields.description}
+              {x.mix && (
+                <div>
+                  الخرسانة الرطبة{" "}
+                  {x.mix.wetM3.toSignificantDigits(8).toString()} م³
+                  {" · "}الحجم الجاف{" "}
+                  {x.mix.dryM3.toSignificantDigits(8).toString()} م³
+                  {" (مع الهدر)"}
+                </div>
+              )}
             </div>
             <span>
               الصافي {x.result.net.toSignificantDigits(8).toString()} · الإجمالي{" "}

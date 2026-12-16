@@ -73,12 +73,14 @@ export function concreteMix(
     Decimal,
     Decimal,
   ];
-  const dryM3 = value(wetM3).mul(dryFactor);
+  const wetVolume = value(wetM3);
+  const dryM3 = wetVolume.mul(dryFactor);
   const sum = cement.plus(sand).plus(gravel);
   const cementKg = dryM3.mul(cement).mul(1400).div(sum);
   return {
     ratio,
     dryFactor,
+    wetM3: wetVolume,
     dryM3,
     cementKg,
     cementTon: cementKg.div(1000),
