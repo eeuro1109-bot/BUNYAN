@@ -183,3 +183,8 @@ export {
   type ConcreteWorksState,
 } from "./concrete.ts";
 export * from "./concrete-engine.ts";
+export {
+  masonryWorks,
+  initialMasonryWorksState,
+  type MasonryWorksState,
+} from "./masonry.ts";

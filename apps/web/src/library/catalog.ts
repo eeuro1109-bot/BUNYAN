@@ -1,4 +1,6 @@
 import {
+  masonryWorks,
+  initialMasonryWorksState,
   concreteWorks,
   initialConcreteWorksState,
   createLibrary,
@@ -56,6 +58,10 @@ export function nextCode(parent: Category, category: boolean) {
 export type Editor = { kind: "category" | "item"; previous?: Item };
 
 export const divisionModels = {
+  [masonryWorks.categoryId]: {
+    schema: masonryWorks,
+    initialState: initialMasonryWorksState,
+  },
   [concreteWorks.categoryId]: {
     schema: concreteWorks,
     initialState: initialConcreteWorksState,
