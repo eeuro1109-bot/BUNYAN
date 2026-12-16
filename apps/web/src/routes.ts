@@ -13,6 +13,11 @@ import {
 } from "@bunyan/ui";
 export const routes = [
   {
+    path: "/takeoff/subbase",
+    label: ["الردم بالسبيس والحصى", "Subbase & gravel filling"],
+    icon: Calculator,
+  },
+  {
     path: "/takeoff/imported",
     label: ["الردم بالتربة المستوردة", "Imported fill"],
     icon: Calculator,

@@ -374,11 +374,15 @@ export function Boq({ t }: { t: T }) {
       </p>
       {[
         [
+          fillLines.filter((l) => l.subbase),
+          t("الردم بالسبيس والحصى", "Subbase & gravel filling"),
+        ],
+        [
           fillLines.filter((l) => l.imported),
           t("الردم بالتربة المستوردة", "Imported fill"),
         ],
         [
-          fillLines.filter((l) => l.floor && !l.imported),
+          fillLines.filter((l) => l.floor && !l.imported && !l.subbase),
           t("الردم تحت الأرضيات", "Underfloor backfilling"),
         ],
         [
@@ -435,6 +439,9 @@ export function Boq({ t }: { t: T }) {
             </div>
           ),
       )}
+      <a href="#/takeoff/subbase">
+        {t("الردم بالسبيس والحصى", "Subbase & gravel filling")}
+      </a>
       <a href="#/takeoff/imported">
         {t("الردم بالتربة المستوردة", "Imported fill")}
       </a>

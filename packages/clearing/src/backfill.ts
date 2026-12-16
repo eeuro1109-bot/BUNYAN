@@ -39,6 +39,7 @@ export const embedded = () => ({
   axis: "x",
 });
 export const fillMaterial = () => ({
+  aggregate: undefined as import("./subbase.ts").Aggregate | undefined,
   supply: undefined as import("./imported.ts").SupplyInfo | undefined,
   id: "",
   kind: "",
@@ -300,7 +301,7 @@ export function fillBalance(
     const mass = v.mul(density),
       looseDensity = num(m.loose),
       loose = mass.div(looseDensity),
-      bank = mass.div(num(m.bank));
+      bank = m.aggregate && !m.bank ? null : mass.div(num(m.bank));
     trace.push(
       "M dry = " + fmt(v) + " × " + fmt(density) + " = " + fmt(mass) + " kg",
       "V loose = " +
@@ -309,13 +310,16 @@ export function fillBalance(
         m.loose +
         " = " +
         fmt(loose) +
-        " m³ · V bank = " +
-        fmt(mass) +
-        " / " +
-        m.bank +
-        " = " +
-        fmt(bank) +
-        " m³",
+        " m³" +
+        (bank
+          ? " · V bank = " +
+            fmt(mass) +
+            " / " +
+            m.bank +
+            " = " +
+            fmt(bank) +
+            " m³"
+          : ""),
     );
     const lift = num(m.lift),
       lifts = rows.map((r) => {

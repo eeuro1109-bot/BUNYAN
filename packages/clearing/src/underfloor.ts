@@ -36,6 +36,8 @@ export const floorZone = () => ({
   confirmed: false,
   finished: "",
   existing: "",
+  longitudinal: "",
+  transverse: "",
   heightInput: "",
   byHeight: false,
   surface: "constant",
@@ -73,7 +75,39 @@ function plane(z: Num) {
     kind: "other" as const,
   };
 }
-function surveyZone(z: FloorZone, top: Num) {
+// Work in a vertically sheared frame to retain constant vertical course
+// thickness. Restore world coordinates before clipping occupied solids.
+function gradeFrame(z: FloorZone) {
+  if (z.shape === "direct" || (!z.longitudinal && !z.transverse)) return null;
+  const [x0, y0] =
+    z.shape === "box"
+      ? [signed(z.x).toNumber(), signed(z.y).toNumber()]
+      : polygon(z.boundary)[0]!;
+  const dx = z.longitudinal ? signed(z.longitudinal).div(100) : zero,
+    dy = z.transverse ? signed(z.transverse).div(100) : zero;
+  const rise = (x: Num, y: Num) => x.minus(x0).mul(dx).add(y.minus(y0).mul(dy));
+  const restore = (cell: Cell): Cell =>
+    cell.map((face) => {
+      const [a, b, c] = face.normal;
+      const n = [a - c * dx.toNumber(), b - c * dy.toNumber(), c],
+        mag = Math.hypot(...n);
+      return {
+        ...face,
+        normal: [n[0]! / mag, n[1]! / mag, c / mag],
+        points: face.points.map(([x, y, h]) => [
+          x,
+          y,
+          h + (x - x0) * dx.toNumber() + (y - y0) * dy.toNumber(),
+        ]),
+      };
+    });
+  return { rise, restore };
+}
+function surveyZone(
+  z: FloorZone,
+  top: Num,
+  frame: ReturnType<typeof gradeFrame>,
+) {
   if (z.shape === "direct") {
     const gross = num(z.area),
       deduct = z.excluded ? num(z.excluded, true) : zero;
@@ -116,11 +150,29 @@ function surveyZone(z: FloorZone, top: Num) {
   if (z.excluded.trim())
     for (const line of z.excluded.trim().split(/\n+/))
       plan = clip.difference(plan, close(polygon(line)));
-  const surface = z.surface;
+  const varying = frame && z.surface === "constant" && !z.byHeight;
+  const surface = varying ? "grid" : z.surface;
+  let input = z.mesh;
+  if (varying) {
+    const xs = ring.map((p) => p[0]),
+      ys = ring.map((p) => p[1]);
+    const a = Math.min(...xs),
+      b = Math.max(...xs),
+      c = Math.min(...ys),
+      d = Math.max(...ys);
+    input = [
+      [a, c],
+      [b, c],
+      [b, d],
+      [a, d],
+    ]
+      .map((p) => p.join(" ") + " " + z.existing)
+      .join(";");
+  }
   const mesh =
     surface === "constant"
       ? ""
-      : z.mesh
+      : input
           .trim()
           .split(/\n+/)
           .map((line) =>
@@ -133,7 +185,12 @@ function surveyZone(z: FloorZone, top: Num) {
                   "أدخل X Y ومنسوب الأرض لكل رأس",
                   "Enter X Y existing elevation per vertex",
                 );
-                return [v[0], v[1], top.toFixed(), v[2]].join(" ");
+                const bottom = frame
+                  ? signed(v[2]!)
+                      .minus(frame.rise(signed(v[0]!), signed(v[1]!)))
+                      .toFixed()
+                  : v[2];
+                return [v[0], v[1], top.toFixed(), bottom].join(" ");
               })
               .join(";"),
           )
@@ -210,7 +267,9 @@ export function floorGeometry(
     const finished = signed(z.finished),
       upper = sum(z.upper.map((l) => num(l.thickness))),
       top = finished.minus(upper);
-    const survey = surveyZone(z, top);
+    const frame = gradeFrame(z);
+    const survey = surveyZone(z, top, frame);
+    if (frame) survey.cutCells = survey.cutCells.map(frame.restore);
     for (const plan of plans)
       check(
         !survey.plan.length ||
@@ -235,7 +294,8 @@ export function floorGeometry(
         ? []
         : survey.original
             .map((c) => cut(cut(c, plane(high))[0], plane(low))[1])
-            .filter((c) => volume(c) > 1e-10);
+            .filter((c) => volume(c) > 1e-10)
+            .map((c) => (frame ? frame.restore(c) : c));
       const gross = direct ? survey.net.mul(h) : total(original);
       let cells = original;
       const deductions = masks.map((mask) => {
@@ -297,7 +357,15 @@ export function floorGeometry(
         " m²",
       "Z = " + fmt(finished) + " − " + fmt(upper) + " = " + fmt(top) + " m",
     ];
-    if (direct || z.surface === "constant")
+    if (frame)
+      trace.push(
+        "ΔZ = ΔX × " +
+          (z.longitudinal || "0") +
+          "/100 + ΔY × " +
+          (z.transverse || "0") +
+          "/100",
+      );
+    if (direct || (z.surface === "constant" && (!frame || z.byHeight)))
       trace.push(
         "H = max(0, " +
           fmt(top) +
@@ -351,7 +419,15 @@ export function floorChecks(tests: FloorTest[], materials: FillMaterial[]) {
     if (test.kind === "density")
       check(value.gt(0), "الكثافة موجبة", "Density must be positive");
     if (
-      ["grading", "organic", "salts", "sulfate", "gypsum"].includes(test.kind)
+      [
+        "grading",
+        "organic",
+        "salts",
+        "sulfate",
+        "gypsum",
+        "la",
+        "deleterious",
+      ].includes(test.kind)
     )
       check(
         [value, low, high].every((v) => !v || v.lte(100)),

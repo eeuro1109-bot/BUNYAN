@@ -1,3 +1,5 @@
+import { AggregateFields, AggregateSummary, statusLabel } from "./Subbase.tsx";
+import { grading, compliance } from "@bunyan/clearing";
 import {
   SourceFields,
   SourceResults,
@@ -67,6 +69,12 @@ let importedDraft: Draft = {
   ...foundationDraft,
   floors: [
     { ...floorZone(), id: "IF01", bands: [{ ...floorBand(), material: "M1" }] },
+  ],
+};
+let subbaseDraft: Draft = {
+  ...foundationDraft,
+  floors: [
+    { ...floorZone(), id: "SB01", bands: [{ ...floorBand(), material: "M1" }] },
   ],
 };
 type Geometry = ReturnType<typeof fillGeometry>;
@@ -186,12 +194,14 @@ function Section({
   );
 }
 function Material({
+  subbase,
   imported,
   floor,
   m,
   edit,
   t,
 }: {
+  subbase: boolean;
   imported: boolean;
   floor: boolean;
   m: FillMaterial;
@@ -236,7 +246,12 @@ function Material({
             gravel: t("حصى", "Gravel"),
             selected: t("مواد مختارة", "Selected"),
           })}
-        {input("bank", t("الجافة الطبيعية kg/m³", "Dry bank kg/m³"))}
+        {input(
+          "bank",
+          subbase
+            ? t("الجافة الطبيعية اختيارية kg/m³", "Optional dry bank kg/m³")
+            : t("الجافة الطبيعية kg/m³", "Dry bank kg/m³"),
+        )}
         {input("loose", t("الجافة المفككة kg/m³", "Dry loose kg/m³"))}
         {imported
           ? input(
@@ -259,20 +274,24 @@ function Material({
           t("سند الفحوصات واعتماد المادة", "Test and material approval record"),
         )}
       </div>
-      {imported && (
-        <SourceFields
-          value={m.supply}
-          edit={(supply) =>
-            edit({
-              supply,
-              ...(supply.source !== m.supply?.source ||
-              supply.soil !== m.supply?.soil
-                ? { approval: "" }
-                : {}),
-            })
-          }
-          t={t}
-        />
+      {subbase ? (
+        <AggregateFields m={m} edit={edit} t={t} />
+      ) : (
+        imported && (
+          <SourceFields
+            value={m.supply}
+            edit={(supply) =>
+              edit({
+                supply,
+                ...(supply.source !== m.supply?.source ||
+                supply.soil !== m.supply?.soil
+                  ? { approval: "" }
+                  : {}),
+              })
+            }
+            t={t}
+          />
+        )
       )}
       <details open={imported || undefined}>
         <summary>
@@ -340,20 +359,21 @@ function Material({
           {t("موازنة المادة والنقل", "Material balance and haulage")}
         </summary>
         <div className="scFields">
-          {input(
-            "available",
-            imported
-              ? t("المحلي المعتمد الجاف كغ", "Approved local dry kg")
-              : floor
-                ? t(
-                    "المتاح المعتمد الجاف للدفعة كغ",
-                    "Approved dry stock for this lot kg",
-                  )
-                : t("المتاح الجاف كغ", "Available dry kg"),
-          )}
+          {!subbase &&
+            input(
+              "available",
+              imported
+                ? t("المحلي المعتمد الجاف كغ", "Approved local dry kg")
+                : floor
+                  ? t(
+                      "المتاح المعتمد الجاف للدفعة كغ",
+                      "Approved dry stock for this lot kg",
+                    )
+                  : t("المتاح الجاف كغ", "Available dry kg"),
+            )}
           {!floor && input("reuse", t("الصالح للاستخدام %", "Reusable %"))}
           {imported
-            ? input("haul", t("نقل التربة المورّدة", "Supply haulage"), {
+            ? input("haul", t("نقل المادة المورّدة", "Supply haulage"), {
                 "": "—",
                 supply: t("تخطيط النقل", "Plan haulage"),
               })
@@ -381,7 +401,17 @@ function Material({
     </>
   );
 }
-function Detail({ r, t, imported }: { r: Result; t: T; imported: boolean }) {
+function Detail({
+  r,
+  t,
+  imported,
+  subbase,
+}: {
+  r: Result;
+  t: T;
+  imported: boolean;
+  subbase: boolean;
+}) {
   return (
     <fieldset>
       <legend>
@@ -407,10 +437,14 @@ function Detail({ r, t, imported }: { r: Result; t: T; imported: boolean }) {
       />
       <Table
         heads={[
-          t("المتاح الصالح كغ", "Reusable kg"),
-          t("المستخدم كغ", "Used kg"),
-          t("المستورد كغ", "Imported kg"),
-          t("الفائض كغ", "Surplus kg"),
+          ...(subbase
+            ? []
+            : [
+                t("المتاح الصالح كغ", "Reusable kg"),
+                t("المستخدم كغ", "Used kg"),
+                t("المستورد كغ", "Imported kg"),
+                t("الفائض كغ", "Surplus kg"),
+              ]),
           t("الماء كغ", "Water kg"),
           t("ماء م³", "Water m³"),
           t("الرطب طن", "Wet t"),
@@ -419,10 +453,7 @@ function Detail({ r, t, imported }: { r: Result; t: T; imported: boolean }) {
         ]}
         rows={[
           [
-            r.reusable,
-            r.used,
-            r.imported,
-            r.surplus,
+            ...(subbase ? [] : [r.reusable, r.used, r.imported, r.surplus]),
             r.water,
             r.waterVolume,
             r.wet,
@@ -466,13 +497,21 @@ export default function Backfill({
   t,
   floor = false,
   imported = false,
+  subbase = false,
 }: {
   t: T;
   floor?: boolean;
   imported?: boolean;
+  subbase?: boolean;
 }) {
   const [s, render] = useState(
-      imported ? importedDraft : floor ? floorDraft : foundationDraft,
+      subbase
+        ? subbaseDraft
+        : imported
+          ? importedDraft
+          : floor
+            ? floorDraft
+            : foundationDraft,
     ),
     [tab, select] = useState(0),
     [message, msg] = useState("");
@@ -500,7 +539,8 @@ export default function Backfill({
       draft.line = initialLine;
       draft.separate = false;
     }
-    if (imported) importedDraft = draft;
+    if (subbase) subbaseDraft = draft;
+    else if (imported) importedDraft = draft;
     else if (floor) floorDraft = draft;
     else foundationDraft = draft;
     render(draft);
@@ -541,6 +581,21 @@ export default function Backfill({
   );
   const results = balance.value;
   const lots = imported ? (results as ImportedLot[] | undefined) : undefined;
+  const states = subbase
+    ? s.materials.map((m, i) => {
+        const q = m.aggregate;
+        const sieveResult = q ? attempt(() => grading(q), t).value : null;
+        const rc = lots?.[i]?.passed;
+        return compliance([
+          sieveResult?.passed,
+          q?.sample.trim() ? true : null,
+          rc === false ? false : m.report.trim() ? rc : null,
+          ...(tests.value
+            ?.filter((test) => test.material.trim() === m.id.trim())
+            .map((test) => test.passed) ?? [null]),
+        ]);
+      })
+    : [];
   const line = fields(s.line, (p) => change({ line: { ...s.line, ...p } })),
     ref = fields(s, (p) =>
       change(
@@ -592,7 +647,26 @@ export default function Backfill({
           "أكمل سند الفحوصات وحدودها وتحقق من مطابقتها",
           "Document limits and resolve failed tests",
         );
-      if (imported) {
+      if (subbase) {
+        check(
+          states.every((v) => v === true) &&
+            s.materials.every((m) => m.supply?.basis.trim()) &&
+            Object.values(s.parts).every(Boolean),
+          "يلزم توثيق الصنف والفاقد ونطاق العقد ومطابقة الفحوصات",
+          "Document class, loss and scope and resolve all tests",
+        );
+        check(
+          !fillLines.some(
+            (l) =>
+              l.subbase &&
+              (JSON.parse(l.audit) as Draft).materials.some((b) =>
+                s.materials.some((m) => m.id.trim() === b.id.trim()),
+              ),
+          ),
+          "الدفعة مسجلة سابقاً",
+          "Lot already booked",
+        );
+      } else if (imported) {
         check(
           lots?.some((r) => r.imported?.gt(0)),
           "لا توجد حاجة صافية لتربة مستوردة",
@@ -679,7 +753,8 @@ export default function Backfill({
       return {
         ...item,
         floor,
-        imported,
+        imported: imported && !subbase,
+        subbase,
         basis: item.unit,
         zones,
         audit: JSON.stringify({ ...s, cells: g.cells }),
@@ -692,10 +767,14 @@ export default function Backfill({
   const stats = [
     ...(lots
       ? [
-          [
-            t("المستورد الصافي كغ", "Net imported kg"),
-            f(sum(lots.map((r) => r.imported!))),
-          ],
+          ...(subbase
+            ? []
+            : [
+                [
+                  t("المستورد الصافي كغ", "Net imported kg"),
+                  f(sum(lots.map((r) => r.imported!))),
+                ],
+              ]),
           [t("التجهيز كغ", "Supply kg"), f(sum(lots.map((r) => r.supply)))],
           [t("الفاقد كغ", "Lost kg"), f(sum(lots.map((r) => r.lost)))],
           [
@@ -704,12 +783,16 @@ export default function Backfill({
               ? f(sum(lots.map((r) => r.trips!.trips)))
               : "—",
           ],
-          [
-            t("ساعات متتابعة", "Sequential hours"),
-            lots.every((r) => r.hours)
-              ? f(sum(lots.map((r) => r.hours!)))
-              : "—",
-          ],
+          ...(subbase
+            ? []
+            : [
+                [
+                  t("ساعات متتابعة", "Sequential hours"),
+                  lots.every((r) => r.hours)
+                    ? f(sum(lots.map((r) => r.hours!)))
+                    : "—",
+                ],
+              ]),
         ]
       : []),
     ...(floor ? [[t("الحفر المستقل م³", "Separate cut m³"), f(fg?.cut)]] : []),
@@ -731,7 +814,9 @@ export default function Backfill({
       imported
         ? t("الطبيعي من المصدر م³", "Bank supply m³")
         : t("الطبيعي م³", "Bank m³"),
-      f(results && sum(results.map((r) => r.bank))),
+      f(
+        results?.every((r) => r.bank) ? sum(results.map((r) => r.bank!)) : null,
+      ),
     ],
     [
       t("الكتلة الجافة كغ", "Dry mass kg"),
@@ -745,11 +830,13 @@ export default function Backfill({
       <div className="scTitle">
         <span>02 · {t("الأعمال الترابية", "Earthworks")}</span>
         <h2>
-          {imported
-            ? t("الردم بالتربة المستوردة", "Imported fill")
-            : floor
-              ? t("الردم تحت الأرضيات", "Underfloor backfilling")
-              : t("الردم حول الأسس", "Foundation backfilling")}
+          {subbase
+            ? t("الردم بالسبيس والحصى", "Subbase & gravel filling")
+            : imported
+              ? t("الردم بالتربة المستوردة", "Imported fill")
+              : floor
+                ? t("الردم تحت الأرضيات", "Underfloor backfilling")
+                : t("الردم حول الأسس", "Foundation backfilling")}
         </h2>
         <p>
           {t(
@@ -779,6 +866,7 @@ export default function Backfill({
           </div>
           {tab === 0 && floor && (
             <Floors
+              subbase={subbase}
               imported={imported}
               zones={s.floors}
               edit={(floors) => change({ floors })}
@@ -979,10 +1067,15 @@ export default function Backfill({
           {tab === 2 && (
             <>
               <p>
-                {t(
-                  "استخدم رمزاً مستقلاً لكل مادة ونتيجة بروكتور متجانسة. لا تعتمد ناتج الحفر دون فحوصات وموافقة. السماكة المفككة المكافئة تفترض ثبات المساحة.",
-                  "Use distinct IDs for different materials and Proctor records. Test and approve excavated soil before reuse. Equivalent loose thickness assumes equal area.",
-                )}
+                {subbase
+                  ? t(
+                      "هذه الحاسبة للسبيس والحصى فقط. افصل طبقة الأساس الحصوية والردم الاعتيادي. أدخل متطلبات الصنف من جدول العقد وأضف الفحوصات المشروطة فقط.",
+                      "For subbase and gravel fill only. Keep base course and ordinary fill separate. Use the specified class envelope and add applicable tests.",
+                    )
+                  : t(
+                      "استخدم رمزاً مستقلاً لكل مادة ونتيجة بروكتور متجانسة. لا تعتمد ناتج الحفر دون فحوصات وموافقة. السماكة المفككة المكافئة تفترض ثبات المساحة.",
+                      "Use distinct IDs for different materials and Proctor records. Test and approve excavated soil before reuse. Equivalent loose thickness assumes equal area.",
+                    )}
               </p>
               {floor && (
                 <>
@@ -1005,6 +1098,7 @@ export default function Backfill({
                 <fieldset key={i}>
                   <legend>{m.id}</legend>
                   <Material
+                    subbase={subbase}
                     imported={imported}
                     floor={floor}
                     m={m}
@@ -1097,7 +1191,11 @@ export default function Backfill({
           )}
           {imported && (tab === 2 || tab === 3) && (
             <>
-              <SourceResults lots={lots} records={records.value} t={t} />
+              {subbase ? (
+                lots && <AggregateSummary lots={lots} states={states} t={t} />
+              ) : (
+                <SourceResults lots={lots} records={records.value} t={t} />
+              )}
               {records.error && <p role="status">{records.error}</p>}
             </>
           )}
@@ -1114,7 +1212,7 @@ export default function Backfill({
                   "ρ target",
                   "RC %",
                   t("المطلوب %", "Required %"),
-                  t("النتيجة", "Result"),
+                  t("نتيجة الحدل", "Compaction result"),
                 ]}
                 rows={results.map((r) => [
                   r.m.id,
@@ -1127,7 +1225,7 @@ export default function Backfill({
                   f(r.rc),
                   r.m.required,
                   r.passed === null
-                    ? "—"
+                    ? statusLabel(null, t)
                     : r.passed
                       ? t("مطابق", "Pass")
                       : t("غير مطابق", "Fail"),
@@ -1135,7 +1233,7 @@ export default function Backfill({
               />
               {results.map((r) => (
                 <div key={r.m.id}>
-                  <Detail imported={imported} t={t} r={r} />
+                  <Detail subbase={subbase} imported={imported} t={t} r={r} />
                   {fg && !imported && <LiftTable g={fg} r={r} t={t} />}
                 </div>
               ))}
@@ -1228,7 +1326,7 @@ export default function Backfill({
                     })
                   }
                 >
-                  {imported
+                  {imported && !subbase
                     ? t(
                         "نسخ المستورد المحدول فقط",
                         "Copy compacted imported only",
@@ -1237,20 +1335,25 @@ export default function Backfill({
                 </Button>
               )}
               {tick(
-                imported
+                subbase
                   ? t(
-                      "تحققت من عدم تكرار ردم الأسس والأرضيات والسبيس والنقل ومن فصل الفاقد والمرفوض عن استحقاق الدفع.",
-                      "I excluded duplication with foundation fill, floor fill, subbase and transport and separated losses and rejects from payment.",
+                      "فصلت طبقة الأساس الحصوية والردم السابق والنقل والفاقد عن الكمية المستحقة حسب العقد.",
+                      "I separated base course, previous fill, haulage and losses according to contract.",
                     )
-                  : floor
+                  : imported
                     ? t(
-                        "تحققت من فصل ردم الأسس والحفر والسبيس المستقل والخرسانة والعزل والنقل وأي ردم سابق وفق العقد.",
-                        "I checked separation from foundation fill, cut, separate subbase, concrete, insulation, haulage and prior fill.",
+                        "تحققت من عدم تكرار ردم الأسس والأرضيات والسبيس والنقل ومن فصل الفاقد والمرفوض عن استحقاق الدفع.",
+                        "I excluded duplication with foundation fill, floor fill, subbase and transport and separated losses and rejects from payment.",
                       )
-                    : t(
-                        "تحققت من فصل الحفر والخرسانة وردم الأرضيات والإحاطة الرملية والنقل وأي ردم سابق وفق العقد.",
-                        "I checked separation from excavation, concrete, floor fill, sand surround, haulage and prior fill per contract.",
-                      ),
+                    : floor
+                      ? t(
+                          "تحققت من فصل ردم الأسس والحفر والسبيس المستقل والخرسانة والعزل والنقل وأي ردم سابق وفق العقد.",
+                          "I checked separation from foundation fill, cut, separate subbase, concrete, insulation, haulage and prior fill.",
+                        )
+                      : t(
+                          "تحققت من فصل الحفر والخرسانة وردم الأرضيات والإحاطة الرملية والنقل وأي ردم سابق وفق العقد.",
+                          "I checked separation from excavation, concrete, floor fill, sand surround, haulage and prior fill per contract.",
+                        ),
                 s.separate,
                 (separate) => change({ separate }),
               )}

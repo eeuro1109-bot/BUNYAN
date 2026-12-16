@@ -26,11 +26,13 @@ const covers = (t: T) => ({
   other: t("أخرى", "Other"),
 });
 export function Floors({
+  subbase = false,
   imported = false,
   zones,
   edit,
   t,
 }: {
+  subbase?: boolean;
   imported?: boolean;
   zones: FloorZone[];
   edit: (a: FloorZone[]) => void;
@@ -121,6 +123,21 @@ export function Floors({
                 imported
                   ? t("منسوب التصميم", "Design level")
                   : t("منسوب الأرضية النهائية", "Finished floor level"),
+              )}
+              {subbase && !direct && (
+                <>
+                  <p>
+                    {t(
+                      "منسوب التصميم عند الركن الأدنى للمستطيل أو أول رأس. الميول موقّعة، والسماكات رأسية. عند تحديد السماكة مباشرة يتوازى السطحان.",
+                      "Design level at the minimum corner or first vertex. Use signed grades and vertical thickness. Direct thickness gives parallel surfaces.",
+                    )}
+                  </p>
+                  {field(
+                    "longitudinal",
+                    t("الميل الطولي X %", "Longitudinal X %"),
+                  )}
+                  {field("transverse", t("الميل العرضي Y %", "Crossfall Y %"))}
+                </>
               )}
               {!direct &&
                 field("surface", t("الأرض الحالية", "Existing ground"), {
@@ -297,6 +314,8 @@ export function Tests({
   t: T;
 }) {
   const kinds = {
+    la: t("التآكل لوس أنجلوس", "Los Angeles abrasion"),
+    deleterious: t("المواد الضارة", "Deleterious matter"),
     grading: t("التدرج، المار", "Grading passing"),
     ll: t("حد السيولة", "Liquid limit"),
     pl: t("حد اللدونة", "Plastic limit"),
@@ -432,10 +451,16 @@ function Profile({
   for (const cell of cutCells)
     for (const face of cell)
       for (const p of face.points) ceiling = Math.max(ceiling, p[2]);
-  const depth = Math.max(
-    0.01,
-    ceiling - top.toNumber() + floor.height.toNumber(),
-  );
+  let bottom = top.toNumber() - floor.height.toNumber();
+  if (z.longitudinal || z.transverse)
+    for (const b of bands)
+      for (const c of b.original)
+        for (const face of c)
+          for (const p of face.points) {
+            ceiling = Math.max(ceiling, p[2]);
+            bottom = Math.min(bottom, p[2]);
+          }
+  const depth = Math.max(0.01, ceiling - bottom);
   let level = +finished;
   return (
     <fieldset>
@@ -510,7 +535,10 @@ function Profile({
                   ))
                 )}
               </g>
-              {(direct || z.surface === "constant") &&
+              {(direct ||
+                (z.surface === "constant" &&
+                  !z.longitudinal &&
+                  !z.transverse)) &&
                 step &&
                 Array.from(
                   {

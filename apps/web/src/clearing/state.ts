@@ -80,6 +80,7 @@ export type SoilLine = Omit<Line, "work"> & {
   rock?: boolean;
   floor?: boolean;
   imported?: boolean;
+  subbase?: boolean;
   zones: string[];
   basis: string;
   audit: string;

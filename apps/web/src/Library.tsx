@@ -209,6 +209,11 @@ export default function Library({ t, locale }: Props) {
         <>
           {current?.code === "02" && (
             <>
+              <a href="#/takeoff/subbase" className="card">
+                <Layers />{" "}
+                {t("الردم بالسبيس والحصى", "Subbase & gravel filling")}{" "}
+                <ChevronRight />
+              </a>
               <a href="#/takeoff/imported" className="card">
                 <Layers /> {t("الردم بالتربة المستوردة", "Imported fill")}{" "}
                 <ChevronRight />

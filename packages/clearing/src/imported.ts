@@ -191,22 +191,36 @@ export function receipts(materials: FillMaterial[], reserved: string[] = []) {
 export function importedBalance(g: FloorGeometry, materials: FillMaterial[]) {
   const lots = materials.map((m) => {
     const s = m.supply;
-    check(
-      s?.source.trim() &&
-        s.soil.trim() &&
-        m.available.trim() &&
-        m.proctor &&
-        m.max &&
-        m.required,
-      "أكمل المصدر ونوع التربة وبروكتور والحدل والمتاح المحلي، أدخل صفرًا عند عدم توفره",
-      "Complete source, soil type, Proctor, RC and available local mass. Enter zero if none",
-    );
+    if (m.aggregate)
+      check(
+        s?.source.trim() &&
+          m.aggregate.use &&
+          m.aggregate.kind &&
+          m.aggregate.grade.trim() &&
+          m.proctor &&
+          m.max &&
+          m.required,
+        "أكمل الاستخدام والمادة والصنف والمصدر وبروكتور ونسبة الحدل",
+        "Complete use, material, class, source, Proctor and RC",
+      );
+    else
+      check(
+        s?.source.trim() &&
+          s.soil.trim() &&
+          m.available.trim() &&
+          m.proctor &&
+          m.max &&
+          m.required,
+        "أكمل المصدر ونوع التربة وبروكتور والحدل والمتاح المحلي، أدخل صفرًا عند عدم توفره",
+        "Complete source, soil type, Proctor, RC and available local mass. Enter zero if none",
+      );
     if (m.compacted) num(m.compacted);
     return {
       ...m,
       field: m.field || m.compacted,
       state: m.field ? m.state : "dry",
-      kind: "import",
+      kind: m.aggregate?.kind ?? "import",
+      available: m.aggregate ? "" : m.available,
       compacted: "",
       haul: "",
     };
@@ -215,7 +229,7 @@ export function importedBalance(g: FloorGeometry, materials: FillMaterial[]) {
     const m = materials[i]!,
       s = m.supply!,
       target = r.target!,
-      net = r.imported!;
+      net = m.aggregate ? r.mass : r.imported!;
     const loss = num(s.loss, true).div(100);
     check(
       loss.lt(1),
@@ -224,13 +238,15 @@ export function importedBalance(g: FloorGeometry, materials: FillMaterial[]) {
     );
     const supply = net.div(new D(1).minus(loss)),
       lost = supply.minus(net);
-    const bank = supply.div(num(m.bank)),
+    const bank = m.aggregate && !m.bank ? null : supply.div(num(m.bank)),
       loose = supply.div(num(m.loose)),
       compacted = supply.div(target);
-    const swell = supply.gt(0) ? loose.div(bank).minus(1).mul(100) : null;
-    const shrink = supply.gt(0)
-      ? new D(1).minus(compacted.div(bank)).mul(100)
-      : null;
+    const swell =
+      bank && supply.gt(0) ? loose.div(bank).minus(1).mul(100) : null;
+    const shrink =
+      bank && supply.gt(0)
+        ? new D(1).minus(compacted.div(bank)).mul(100)
+        : null;
     const wet = m.haul
       ? supply.mul(num(m.haulMoisture, true).div(100).add(1)).div(1000)
       : null;
@@ -239,14 +255,17 @@ export function importedBalance(g: FloorGeometry, materials: FillMaterial[]) {
     const trace = r.trace.filter(
       (l) => !l.startsWith("V loose") && !l.startsWith("M reusable"),
     );
+    const factor = target.div(num(m.loose));
     trace.push(
-      "M imported = max(0, " +
-        fmt(r.mass) +
-        " − " +
-        m.available +
-        ") = " +
-        fmt(net) +
-        " kg",
+      m.aggregate
+        ? "K = " + fmt(target) + " / " + m.loose + " = " + fmt(factor)
+        : "M imported = max(0, " +
+            fmt(r.mass) +
+            " − " +
+            m.available +
+            ") = " +
+            fmt(net) +
+            " kg",
       "M supply = " +
         fmt(net) +
         " / (1 − " +
@@ -256,13 +275,16 @@ export function importedBalance(g: FloorGeometry, materials: FillMaterial[]) {
         " kg · ΔM = " +
         fmt(lost) +
         " kg",
-      "V bank = " +
-        fmt(supply) +
-        " / " +
-        m.bank +
-        " = " +
-        fmt(bank) +
-        " m³ · V loose = " +
+      (bank
+        ? "V bank = " +
+          fmt(supply) +
+          " / " +
+          m.bank +
+          " = " +
+          fmt(bank) +
+          " m³ · "
+        : "") +
+        "V loose = " +
         fmt(supply) +
         " / " +
         m.loose +
@@ -270,7 +292,7 @@ export function importedBalance(g: FloorGeometry, materials: FillMaterial[]) {
         fmt(loose) +
         " m³",
     );
-    if (swell && shrink)
+    if (!m.aggregate && swell && shrink && bank)
       trace.push(
         "S = (" +
           fmt(loose) +
@@ -317,6 +339,7 @@ export function importedBalance(g: FloorGeometry, materials: FillMaterial[]) {
       bank,
       loose,
       supply,
+      factor,
       lost,
       compacted,
       swell,
