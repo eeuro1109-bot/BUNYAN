@@ -243,6 +243,7 @@ export function Payment({ t, summary }: { t: T; summary: Summary }) {
             ...s.trenchLines,
             ...s.bulkLines,
             ...s.fillLines,
+            ...s.compactionLines,
           ].map((x) => x.id),
         ),
       t,
@@ -362,6 +363,7 @@ export function Boq({ t }: { t: T }) {
     trenchLines,
     bulkLines,
     fillLines,
+    compactionLines,
   } = useSheet();
   return (
     <Card className="card scBody">
@@ -373,6 +375,7 @@ export function Boq({ t }: { t: T }) {
         )}
       </p>
       {[
+        [compactionLines, t("حدل التربة", "Soil compaction")],
         [
           fillLines.filter((l) => l.grading),
           t("التسوية · الردم", "Grading · fill"),
@@ -447,6 +450,12 @@ export function Boq({ t }: { t: T }) {
             </div>
           ),
       )}
+      <a href="#/takeoff/compaction">
+        {t(
+          "حدل التربة والانتفاخ والانكماش",
+          "Soil compaction, swell & shrinkage",
+        )}
+      </a>
       <a href="#/takeoff/grading">
         {t("تسوية الموقع والقطع والردم", "Site grading & cut and fill")}
       </a>
@@ -513,7 +522,8 @@ export function Boq({ t }: { t: T }) {
         !raftLines.length &&
         !trenchLines.length &&
         !bulkLines.length &&
-        !fillLines.length && (
+        !fillLines.length &&
+        !compactionLines.length && (
           <p>
             {t(
               "لا توجد كميات مقبولة منقولة بعد",

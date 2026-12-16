@@ -110,6 +110,7 @@ export default function Topsoil({ t }: { t: T }) {
     trenchLines,
     bulkLines,
     fillLines,
+    compactionLines,
   } = useSheet();
   function change(patch: Partial<Sheet>) {
     const revised =
@@ -236,6 +237,7 @@ export default function Topsoil({ t }: { t: T }) {
           ...trenchLines,
           ...bulkLines,
           ...fillLines,
+          ...compactionLines,
         ].map((l) => l.id),
       );
       return {

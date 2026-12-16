@@ -67,6 +67,38 @@ try {
   assert.equal(await page.locator(".pending").count(), 0);
   await page.reload();
   await page.locator('[data-code="02"]').click();
+  await page.locator('.lib a[href="#/takeoff/compaction"]').click();
+  await page
+    .locator(".scTitle h2")
+    .filter({ hasText: "حدل التربة والانتفاخ والانكماش" })
+    .waitFor();
+  await page
+    .getByRole("button", { name: "مختبر بروكتور", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "إضافة نقطة مختبرية", exact: true })
+    .waitFor();
+  await page
+    .getByRole("button", { name: "الفحوصات الميدانية", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "إضافة فحص ميداني", exact: true })
+    .waitFor();
+  await page
+    .getByRole("button", { name: "الطبقات والحادلات", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "إضافة حادلة", exact: true })
+    .waitFor();
+  await page
+    .getByRole("button", { name: "المراجع والكيل", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "نقل المقبول إلى BOQ", exact: true })
+    .waitFor();
+  await page.locator('aside a[href="#/library"]').click();
+  await page.locator('[data-code="02"]').click();
+
   await page.locator('.lib a[href="#/takeoff/grading"]').click();
   await page
     .locator(".scTitle h2")

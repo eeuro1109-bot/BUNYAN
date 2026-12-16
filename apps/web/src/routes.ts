@@ -13,6 +13,14 @@ import {
 } from "@bunyan/ui";
 export const routes = [
   {
+    path: "/takeoff/compaction",
+    label: [
+      "حدل التربة والانتفاخ والانكماش",
+      "Soil compaction, swell & shrinkage",
+    ],
+    icon: Calculator,
+  },
+  {
     path: "/takeoff/grading",
     label: ["تسوية الموقع والقطع والردم", "Site grading & cut and fill"],
     icon: Calculator,

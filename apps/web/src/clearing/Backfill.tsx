@@ -706,6 +706,18 @@ export default function Backfill({
         "منطقة منقولة سابقاً",
         "Zone already transferred",
       );
+      if (
+        sheet.compactionLines.some((l) =>
+          l.zones.some((id) => zones.includes(id)),
+        )
+      )
+        check(
+          (imported && s.parts.compact === "separate") ||
+            (s.line.exception.trim() &&
+              s.line.exception.trim() !== s.line.contract.trim()),
+          "الحدل منقول لهذه المنطقة. افصله عن السعر أو أرفق سند استثناء مستقل",
+          "Compaction already billed here. Separate it from the rate or document an exception",
+        );
       if (imported)
         importedGeometry(
           s.floors,
@@ -748,6 +760,7 @@ export default function Backfill({
           ...sheet.trenchLines,
           ...sheet.bulkLines,
           ...fillLines,
+          ...sheet.compactionLines,
         ].map((l) => l.id),
       );
       return {

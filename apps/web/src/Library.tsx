@@ -209,6 +209,14 @@ export default function Library({ t, locale }: Props) {
         <>
           {current?.code === "02" && (
             <>
+              <a href="#/takeoff/compaction" className="card">
+                <Layers />{" "}
+                {t(
+                  "حدل التربة والانتفاخ والانكماش",
+                  "Soil compaction, swell & shrinkage",
+                )}{" "}
+                <ChevronRight />
+              </a>
               <a href="#/takeoff/grading" className="card">
                 <Layers />{" "}
                 {t("تسوية الموقع والقطع والردم", "Site grading & cut and fill")}{" "}

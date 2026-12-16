@@ -241,6 +241,7 @@ export default function Site({ t }: { t: T }) {
         ...soilLines,
         ...bulkLines,
         ...fillLines,
+        ...sheet.compactionLines,
         ...footingLines,
         ...stripLines,
         ...raftLines,

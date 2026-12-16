@@ -108,6 +108,7 @@ let state = {
   raftLines: [] as SoilLine[],
   trenchLines: [] as SoilLine[],
   fillLines: [] as SoilLine[],
+  compactionLines: [] as (SoilLine & { compaction: true })[],
   bulkLines: [] as SoilLine[],
 };
 export type State = typeof state;

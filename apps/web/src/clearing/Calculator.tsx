@@ -97,6 +97,13 @@ export default function CalculatorPage({ t }: { t: T }) {
           )}
         </p>
       </div>
+      <a href="#/takeoff/compaction">
+        {t(
+          "حدل التربة والانتفاخ والانكماش",
+          "Soil compaction, swell & shrinkage",
+        )}{" "}
+        ←
+      </a>
       <a href="#/takeoff/grading">
         {t("تسوية الموقع والقطع والردم", "Site grading & cut and fill")} ←
       </a>
