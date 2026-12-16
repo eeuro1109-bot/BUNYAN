@@ -284,6 +284,16 @@ export default function Library({ t, locale }: Props) {
               <ChevronRight />
             </a>
           )}
+          {current?.code === "06" && (
+            <a className="card" href="#/takeoff/masonry">
+              <Layers />
+              {t(
+                "حاسبة الطابوق والكتل البنائية · 8 بنود",
+                "Masonry calculator · 8 items",
+              )}
+              <ChevronRight />
+            </a>
+          )}
           {current?.code === "04" && (
             <a className="card" href="#/takeoff/concrete">
               <Layers />{" "}
@@ -310,34 +320,35 @@ export default function Library({ t, locale }: Props) {
               </button>
             ))}
           </div>
-          {current && (current.code !== "04" || items.length > 0) && (
-            <>
-              <h3>
-                {t("البنود", "Items")} ({items.length})
-              </h3>
-              {items.length === 0 ? (
-                <Card className="card empty">
-                  <FolderOpen />
-                  <p>
-                    {t(
-                      "لا توجد بنود في هذا التصنيف بعد.",
-                      "No items in this category yet.",
-                    )}
-                  </p>
-                </Card>
-              ) : (
-                items.map((item) => (
-                  <Entry
-                    key={item.id + ":" + item.version}
-                    latest={item}
-                    t={t}
-                    locale={locale}
-                    revise={() => setEditor({ kind: "item", previous: item })}
-                  />
-                ))
-              )}
-            </>
-          )}
+          {current &&
+            (!["04", "06"].includes(current.code) || items.length > 0) && (
+              <>
+                <h3>
+                  {t("البنود", "Items")} ({items.length})
+                </h3>
+                {items.length === 0 ? (
+                  <Card className="card empty">
+                    <FolderOpen />
+                    <p>
+                      {t(
+                        "لا توجد بنود في هذا التصنيف بعد.",
+                        "No items in this category yet.",
+                      )}
+                    </p>
+                  </Card>
+                ) : (
+                  items.map((item) => (
+                    <Entry
+                      key={item.id + ":" + item.version}
+                      latest={item}
+                      t={t}
+                      locale={locale}
+                      revise={() => setEditor({ kind: "item", previous: item })}
+                    />
+                  ))
+                )}
+              </>
+            )}
         </>
       )}
     </div>

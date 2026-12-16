@@ -1,3 +1,4 @@
+import Metric from "../Metric.tsx";
 import { useState, useMemo, useRef } from "react";
 import {
   Layers,
@@ -88,28 +89,6 @@ function numberField(
         onChange={(e) => patch({ [key]: e.target.value })}
       />
     </label>
-  );
-}
-function Metric({
-  label,
-  value,
-  unit,
-}: {
-  label: string;
-  value?:
-    | { toSignificantDigits(n: number): { toString(): string } }
-    | null
-    | undefined;
-  unit: string;
-}) {
-  return (
-    <div className="ccMetric">
-      <span>{label}</span>
-      <strong>
-        <bdi>{value?.toSignificantDigits(8).toString() ?? "—"}</bdi>{" "}
-        <small>{unit}</small>
-      </strong>
-    </div>
   );
 }
 type Props = {

@@ -32,7 +32,9 @@ import "@bunyan/ui/style.css";
 import "./workspace.css";
 import { Mark, usePreferences, type Translate } from "./preferences.tsx";
 import { routes, currentRoute, subscribe, type Route } from "./routes.ts";
+import type { MasonryEntry } from "./masonry/model.ts";
 import type { ConcreteEntry } from "./concrete/model.ts";
+const Masonry = lazy(() => import("./masonry/Masonry.tsx"));
 const Concrete = lazy(() => import("./concrete/Concrete.tsx"));
 const Compaction = lazy(() => import("./clearing/Compaction.tsx"));
 const Site = lazy(() => import("./clearing/Site.tsx"));
@@ -228,6 +230,7 @@ function TopBar({
   );
 }
 function Workspace() {
+  const [masonry, setMasonry] = useState<MasonryEntry[]>([]);
   const [concrete, setConcrete] = useState<ConcreteEntry[]>([]);
   const prefs = usePreferences(),
     { t } = prefs;
@@ -298,6 +301,7 @@ function Workspace() {
             "/takeoff/strip",
             "/takeoff/raft",
             "/takeoff/trench",
+            "/takeoff/masonry",
             "/takeoff/concrete",
             "/takeoff/compaction",
             "/takeoff/grading",
@@ -317,7 +321,21 @@ function Workspace() {
                   </p>
                 }
               >
-                {route.path === "/takeoff/concrete" ? (
+                {route.path === "/takeoff/masonry" ? (
+                  <Masonry
+                    entries={masonry}
+                    onAddItem={(entry) =>
+                      setMasonry((prev) =>
+                        prev.some((x) => x.id === entry.id)
+                          ? prev.map((x) => (x.id === entry.id ? entry : x))
+                          : [...prev, entry],
+                      )
+                    }
+                    onRemove={(id) =>
+                      setMasonry((prev) => prev.filter((x) => x.id !== id))
+                    }
+                  />
+                ) : route.path === "/takeoff/concrete" ? (
                   <Concrete
                     entries={concrete}
                     onAddItem={(entry) =>

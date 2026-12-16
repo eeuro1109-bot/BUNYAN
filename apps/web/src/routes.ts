@@ -13,6 +13,11 @@ import {
 } from "@bunyan/ui";
 export const routes = [
   {
+    path: "/takeoff/masonry",
+    label: ["أعمال البناء بالطابوق والبلوك", "Brick and block masonry"],
+    icon: Boxes,
+  },
+  {
     path: "/takeoff/concrete",
     label: ["الأعمال الخرسانية", "Concrete works"],
     icon: Boxes,
