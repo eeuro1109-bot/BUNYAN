@@ -374,6 +374,14 @@ export function Boq({ t }: { t: T }) {
       </p>
       {[
         [
+          fillLines.filter((l) => l.grading),
+          t("التسوية · الردم", "Grading · fill"),
+        ],
+        [
+          bulkLines.filter((l) => l.grading),
+          t("التسوية · القطع", "Grading · cut"),
+        ],
+        [
           fillLines.filter((l) => l.subbase),
           t("الردم بالسبيس والحصى", "Subbase & gravel filling"),
         ],
@@ -386,7 +394,7 @@ export function Boq({ t }: { t: T }) {
           t("الردم تحت الأرضيات", "Underfloor backfilling"),
         ],
         [
-          fillLines.filter((l) => !l.floor),
+          fillLines.filter((l) => !l.floor && !l.grading),
           t("الردم حول الأسس", "Foundation backfilling"),
         ],
         [
@@ -394,7 +402,7 @@ export function Boq({ t }: { t: T }) {
           t("الحفريات الصخرية", "Rock excavation"),
         ],
         [
-          bulkLines.filter((l) => !l.rock),
+          bulkLines.filter((l) => !l.rock && !l.grading),
           t("الحفريات العامة والكتلية", "General & bulk excavation"),
         ],
         [
@@ -439,6 +447,9 @@ export function Boq({ t }: { t: T }) {
             </div>
           ),
       )}
+      <a href="#/takeoff/grading">
+        {t("تسوية الموقع والقطع والردم", "Site grading & cut and fill")}
+      </a>
       <a href="#/takeoff/subbase">
         {t("الردم بالسبيس والحصى", "Subbase & gravel filling")}
       </a>

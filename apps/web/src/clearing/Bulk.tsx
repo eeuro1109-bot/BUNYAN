@@ -180,7 +180,7 @@ export default function Bulk({ t, rock = false }: { t: T; rock?: boolean }) {
       pits,
       strips,
       rafts,
-      cells: saved.flatMap((g) => (g.mapped ? g.cells : [])),
+      cells: saved.flatMap((g) => (g.mapped || g.grading ? g.cells : [])),
       unmapped: [...saved, ...pits, ...strips, ...rafts].some((g) => !g.mapped),
     };
   }, [bulkLines, s.forms, footingLines, stripLines, trenchLines, raftLines]);

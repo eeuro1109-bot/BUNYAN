@@ -32,6 +32,7 @@ import "@bunyan/ui/style.css";
 import "./workspace.css";
 import { Mark, usePreferences, type Translate } from "./preferences.tsx";
 import { routes, currentRoute, subscribe, type Route } from "./routes.ts";
+const Site = lazy(() => import("./clearing/Site.tsx"));
 const Backfill = lazy(() => import("./clearing/Backfill.tsx"));
 const Bulk = lazy(() => import("./clearing/Bulk.tsx"));
 const Footings = lazy(() => import("./clearing/Footings.tsx"));
@@ -293,6 +294,7 @@ function Workspace() {
             "/takeoff/strip",
             "/takeoff/raft",
             "/takeoff/trench",
+            "/takeoff/grading",
             "/takeoff/subbase",
             "/takeoff/imported",
             "/takeoff/underfloor",
@@ -309,7 +311,9 @@ function Workspace() {
                   </p>
                 }
               >
-                {route.path === "/takeoff/subbase" ? (
+                {route.path === "/takeoff/grading" ? (
+                  <Site t={t} />
+                ) : route.path === "/takeoff/subbase" ? (
                   <Backfill key="subbase" t={t} floor imported subbase />
                 ) : route.path === "/takeoff/imported" ? (
                   <Backfill key="imported" t={t} floor imported />

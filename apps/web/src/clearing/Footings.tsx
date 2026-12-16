@@ -410,7 +410,7 @@ export default function Footings({
         checkBulkOverlap(
           bulkLines.flatMap((l) => {
             const b = JSON.parse(l.audit);
-            return b.mapped ? b.cells : [];
+            return b.mapped || b.grading ? b.cells : [];
           }),
           kind,
           trenchResult?.prepared ?? forms,
