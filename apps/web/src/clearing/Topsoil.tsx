@@ -242,6 +242,8 @@ export default function Topsoil({ t }: { t: T }) {
       );
       return {
         ...item,
+        engineering: auto?.toFixed(),
+        before: s.basis === "area" ? a.gross.toFixed() : undefined,
         zones: ids,
         basis: { area: "m²", bank: "m³ bank", loose: "m³ loose", ls: "LS" }[
           s.basis

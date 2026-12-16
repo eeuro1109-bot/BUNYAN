@@ -1,0 +1,155 @@
+.master {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s4);
+  font-variant-numeric: tabular-nums;
+}
+.master .btools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s3);
+}
+.master .btools label {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+.master .btools > input {
+  width: 12rem;
+}
+.master select {
+  border: var(--border);
+  background: var(--surface);
+  color: inherit;
+  padding: var(--s2);
+  font: inherit;
+  border-radius: var(--radius);
+  max-width: 100%;
+}
+.master .btools button,
+.master .band {
+  background: var(--soft);
+  color: var(--accent);
+}
+.master .btools button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.master .bscroll {
+  overflow: auto;
+  max-height: 70vh;
+  border: var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.master table {
+  border-spacing: 0;
+  width: 100%;
+  font-size: var(--sm);
+}
+.master th,
+.master td {
+  padding: var(--s2);
+  border-bottom: var(--border);
+  border-inline-end: var(--border);
+  text-align: start;
+}
+.master thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ink);
+  color: white;
+  white-space: nowrap;
+  padding: var(--s3);
+}
+.master td input {
+  min-width: 6rem;
+  border: var(--border);
+  min-height: 2.2rem;
+}
+.master td:nth-child(2) {
+  min-width: 18rem;
+}
+.master td:last-child {
+  min-width: 9rem;
+}
+.master summary {
+  cursor: pointer;
+  color: var(--accent);
+  padding: var(--s2);
+}
+.master pre,
+.master p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 15rem;
+  overflow: auto;
+}
+.master .paper {
+  display: none;
+}
+.master [role="alert"] {
+  color: var(--error);
+}
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+    @bottom-center {
+      content: counter(page) " / " counter(pages);
+    }
+  }
+  body:has(.master)
+    :is(
+      aside,
+      .bar,
+      .skip,
+      .screen,
+      .master input,
+      .master button:not(.band button),
+      .master select,
+      .master details
+    ) {
+    display: none !important;
+  }
+  .workspace:has(.master),
+  .workspace:has(.master) :is(.desk, main, .master, .bscroll) {
+    display: block !important;
+    overflow: visible;
+    max-height: none;
+    padding: 0;
+    margin: 0;
+    background: white;
+    color: black;
+  }
+  .master .paper {
+    display: inline;
+  }
+  .master .btools {
+    margin-block: 3mm;
+  }
+  .master table {
+    table-layout: fixed;
+    font-size: 9pt;
+    overflow-wrap: anywhere;
+  }
+  .master :is(td, th, thead th) {
+    min-width: 0 !important;
+    white-space: normal;
+    position: static;
+    padding: 1mm;
+    color: black;
+    background: white;
+  }
+  .master thead {
+    display: table-header-group;
+  }
+  .master tr {
+    break-inside: avoid;
+  }
+  .master thead th:nth-child(2) {
+    width: 30%;
+  }
+}

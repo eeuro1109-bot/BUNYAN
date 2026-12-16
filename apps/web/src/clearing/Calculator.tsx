@@ -13,7 +13,6 @@ import { Zones } from "./Zones.tsx";
 import { Planting, Transport, Waste } from "./Waste.tsx";
 import { Payment, Project } from "./Contract.tsx";
 import "./style.css";
-export { Boq } from "./Contract.tsx";
 
 export default function CalculatorPage({ t }: { t: T }) {
   const [tab, select] = useState(0);
@@ -41,6 +40,7 @@ export default function CalculatorPage({ t }: { t: T }) {
     t,
   );
   const summary = {
+    gross: a.value?.gross,
     net: a.value?.net,
     loose: w.value?.loose,
     volume: w.value?.parts.length ? w.value.volume : undefined,

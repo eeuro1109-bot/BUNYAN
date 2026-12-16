@@ -265,7 +265,20 @@ export default function Compaction({ t }: { t: T }) {
       t,
     );
     if (!saved.value) return msg(saved.error);
-    set({ compactionLines: [...sheet.compactionLines, saved.value] });
+    set({
+      compactionLines: [
+        ...sheet.compactionLines,
+        {
+          ...saved.value,
+          engineering:
+            saved.value.unit === "m3"
+              ? saved.value.engineeringVolume.toFixed()
+              : saved.value.unit === "m2"
+                ? saved.value.areaPerLift?.toFixed()
+                : undefined,
+        },
+      ],
+    });
     bill = payment();
     invoice(bill);
     msg(t("نُقلت الطبقات المقبولة", "Accepted lifts transferred"));

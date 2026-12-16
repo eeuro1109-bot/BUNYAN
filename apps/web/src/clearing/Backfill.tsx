@@ -765,6 +765,16 @@ export default function Backfill({
       );
       return {
         ...item,
+        engineering:
+          item.unit === "m3"
+            ? (lots ? sum(lots.map((r) => r.placed)) : g.net).toFixed()
+            : undefined,
+        before: item.unit === "m3" && !lots ? g.gross.toFixed() : undefined,
+        supplies: results?.map((r) => ({
+          id: r.m.id,
+          kind: r.m.kind,
+          loose: r.loose.toFixed(),
+        })),
         floor,
         imported: imported && !subbase,
         subbase,

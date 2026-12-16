@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+const { unzipSync, strFromU8 } = createRequire(
+  new URL("../apps/web/package.json", import.meta.url),
+)("fflate");
+const root = process.argv[2] ?? "http://localhost:5173/";
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium",
+});
+try {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  await page.goto(root + "#/boq");
+  const master = page.locator(".master");
+  await master.locator(".btools select").last().selectOption("boq.m3");
+  await master.locator(".band button").nth(1).click();
+  const row = master.locator("tr[data-id]").first();
+  async function edit(column, value) {
+    const input = row.locator("td").nth(column).locator("input").first();
+    await input.fill(value);
+    await input.press("Tab");
+  }
+  await edit(1, "=1+1");
+  await edit(3, "100");
+  await edit(4, "5");
+  await edit(7, "150000");
+  const id = await row.getAttribute("data-id");
+  await page.reload();
+  assert.equal(await row.getAttribute("data-id"), id);
+  assert.equal(await row.locator("td").nth(5).innerText(), "105");
+  assert.equal(await row.locator("td").nth(8).innerText(), "15000000");
+  page.on("dialog", (d) => d.accept("CO-01"));
+  await edit(6, "105");
+  assert.equal(await row.locator("td").nth(8).innerText(), "15750000");
+  async function download(type) {
+    const event = page.waitForEvent("download");
+    await master.getByText(type, { exact: true }).click();
+    return readFile(await (await event).path());
+  }
+  const archive = unzipSync(await download("XLSX"));
+  for (let i = 1; i <= 5; i++) {
+    const sheet = strFromU8(archive["xl/worksheets/sheet" + i + ".xml"]);
+    assert.match(sheet, /rightToLeft="1"/);
+    assert.doesNotMatch(sheet, /<f>/);
+    if (i === 1) assert.match(sheet, /<v>15750000<\/v>/);
+  }
+  const csv = (await download("CSV")).toString();
+  assert.ok(csv.startsWith("\ufeff"));
+  assert.ok(csv.includes("'=1+1"));
+  await page.emulateMedia({ media: "print" });
+  assert.ok(await master.locator("p.paper").isVisible());
+  assert.ok((await page.pdf({ preferCSSPageSize: true })).length > 5000);
+  await page.emulateMedia({ media: "screen" });
+  await page.locator(".lang").click();
+  await page.setViewportSize({ width: 375, height: 800 });
+  assert.equal(await page.locator("html").getAttribute("dir"), "ltr");
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  console.log(
+    "BOQ payments, reload, XLSX, CSV, Arabic PDF and mobile LTR passed",
+  );
+} finally {
+  await browser.close();
+}

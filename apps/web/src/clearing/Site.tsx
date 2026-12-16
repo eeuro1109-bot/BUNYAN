@@ -260,6 +260,7 @@ export default function Site({ t }: { t: T }) {
         const mapped = g.results.every((r) => r.map);
         rows[k].push({
           ...item,
+          engineering: item.unit === "m3" ? g[k].toFixed() : undefined,
           grading: true,
           zones: s.zones.map((z) => z.id),
           basis: item.unit,

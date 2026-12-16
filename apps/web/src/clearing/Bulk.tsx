@@ -338,6 +338,11 @@ export default function Bulk({ t, rock = false }: { t: T; rock?: boolean }) {
         forms.every((v) => v.outline === "polygon" || !!(v.cx && v.cy));
       return {
         ...item,
+        engineering:
+          line.unit === "m3"
+            ? (rock ? geo?.bank : g.bank)?.toFixed()
+            : undefined,
+        before: !rock && line.unit === "m3" ? g.raw.toFixed() : undefined,
         rock,
         zones,
         basis: line.unit,

@@ -1,3 +1,4 @@
+import { divisions } from "../packages/boq-library/src/categories.ts";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { setTimeout as delay } from "node:timers/promises";
@@ -59,11 +60,12 @@ try {
   await page.locator('aside a[href="#/library"]').click();
   const categories = page.locator(".libGrid button");
   await categories.first().waitFor();
-  assert.equal(await categories.count(), 23);
-  assert.match(
-    await categories.last().innerText(),
-    /البنود المالية والتعاقدية/,
-  );
+  const roots = divisions.filter((c) => c.parentId === null);
+  assert.equal(await categories.count(), roots.length);
+  for (const [index, c] of roots.entries()) {
+    assert.equal(await categories.nth(index).getAttribute("data-code"), c.code);
+    assert.ok((await categories.nth(index).innerText()).includes(c.name.ar));
+  }
   assert.equal(await page.locator(".pending").count(), 0);
   await page.reload();
   await page.locator('[data-code="02"]').click();
@@ -242,7 +244,7 @@ try {
   await calc.getByLabel(/رقم وثيقة/).fill("test approval");
   await calc.getByText("نقل المقبول إلى BOQ").click();
   await calc.locator('a[href="#/boq"]').click();
-  await page.getByText("SC-test").waitFor();
+  await page.locator(".scBody").getByText("SC-test").waitFor();
   assert.match(await page.locator(".scBody tbody").innerText(), /590/);
   console.log("Clearing calculator and accepted BOQ transfer passed");
   await page.locator('aside a[href="#/library"]').click();
@@ -278,7 +280,7 @@ try {
   assert.match(await item.innerText(), /Test description/);
   await page.locator(".lang").click();
   console.log(
-    "BOQ library: 23 divisions, nested category, custom item, reference, formula link and version history passed",
+    "BOQ library: library divisions, nested category, custom item, reference, formula link and version history passed",
   );
   await page.goto(new URL("design-system/", root).href);
   await page.locator(".hero").waitFor();

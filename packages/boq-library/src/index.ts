@@ -11,6 +11,7 @@ import {
 } from "./validation.ts";
 
 export { divisions };
+export { earthworksDivision } from "./categories.ts";
 export type * from "./model.ts";
 
 type Sources = Readonly<{

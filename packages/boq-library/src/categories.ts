@@ -10,17 +10,18 @@ function division(code: string, ar: string, en: string): Category {
   });
 }
 
+export const earthworksDivision = division(
+  "02",
+  "الأعمال الترابية والحفريات والردم",
+  "Earthworks, excavation and backfilling",
+);
 export const divisions: readonly Category[] = Object.freeze([
   division(
     "01",
     "الأعمال التحضيرية والمساحية",
     "Preliminary works and surveying",
   ),
-  division(
-    "02",
-    "الأعمال الترابية والحفريات والردم",
-    "Earthworks, excavation and backfilling",
-  ),
+  earthworksDivision,
   division("03", "أعمال الأسس والركائز", "Foundations and piling"),
   division("04", "الأعمال الخرسانية", "Concrete works"),
   division("05", "المنشآت المعدنية", "Metal structures"),

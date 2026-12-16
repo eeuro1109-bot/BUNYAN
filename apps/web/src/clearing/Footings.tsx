@@ -440,6 +440,9 @@ export default function Footings({
         );
       return {
         ...item,
+        engineering: line.unit === "m3" ? a.bank.toFixed() : undefined,
+        before:
+          line.unit === "m3" ? a.bank.plus(a.overlap).toFixed() : undefined,
         zones,
         basis: line.unit,
         audit: JSON.stringify(

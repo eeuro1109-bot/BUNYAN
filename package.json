@@ -13,7 +13,7 @@
     "security": "pnpm check && sh scripts/check-secrets.sh && sh scripts/test-secret-guard.sh && pnpm audit --audit-level=low",
     "dev": "pnpm --filter @bunyan/web dev",
     "build": "pnpm typecheck && pnpm --filter @bunyan/web build",
-    "test:ui": "node scripts/test-dashboard.mjs && node scripts/test-ui.mjs",
+    "test:ui": "node scripts/test-dashboard.mjs && node scripts/test-ui.mjs && node scripts/test-boq.mjs",
     "db:migrate": "node packages/database/src/migrate.ts",
     "test:db": "bash packages/database/test/run.sh",
     "db:up": "bash packages/database/local.sh up",

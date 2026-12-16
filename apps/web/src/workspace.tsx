@@ -43,9 +43,9 @@ const Bulk = lazy(() => import("./clearing/Bulk.tsx"));
 const Footings = lazy(() => import("./clearing/Footings.tsx"));
 const Soil = lazy(() => import("./clearing/Topsoil.tsx"));
 const Clearing = lazy(() => import("./clearing/Calculator.tsx"));
-const Boq = lazy(() =>
-  import("./clearing/Calculator.tsx").then((m) => ({ default: m.Boq })),
-);
+import { construction } from "./boq/adapters.ts";
+import { boq } from "./boq/store.ts";
+const Boq = lazy(() => import("./boq/Boq.tsx"));
 const Library = lazy(() => import("./Library.tsx"));
 const Dashboard = lazy(() => import("./Dashboard.tsx"));
 class Boundary extends Component<{ children: ReactNode; t: Translate }> {
@@ -324,13 +324,14 @@ function Workspace() {
                 {route.path === "/takeoff/masonry" ? (
                   <Masonry
                     entries={masonry}
-                    onAddItem={(entry) =>
+                    onAddItem={(entry) => {
+                      boq.addBOQItem(construction(entry));
                       setMasonry((prev) =>
                         prev.some((x) => x.id === entry.id)
                           ? prev.map((x) => (x.id === entry.id ? entry : x))
                           : [...prev, entry],
-                      )
-                    }
+                      );
+                    }}
                     onRemove={(id) =>
                       setMasonry((prev) => prev.filter((x) => x.id !== id))
                     }
@@ -338,13 +339,14 @@ function Workspace() {
                 ) : route.path === "/takeoff/concrete" ? (
                   <Concrete
                     entries={concrete}
-                    onAddItem={(entry) =>
+                    onAddItem={(entry) => {
+                      boq.addBOQItem(construction(entry));
                       setConcrete((prev) =>
                         prev.some((x) => x.id === entry.id)
                           ? prev.map((x) => (x.id === entry.id ? entry : x))
                           : [...prev, entry],
-                      )
-                    }
+                      );
+                    }}
                     onRemove={(id) =>
                       setConcrete((prev) => prev.filter((x) => x.id !== id))
                     }
@@ -378,7 +380,7 @@ function Workspace() {
                 ) : route.path === "/takeoff" ? (
                   <Clearing t={t} />
                 ) : route.path === "/boq" ? (
-                  <Boq t={t} />
+                  <Boq t={t} constructionRows={[...concrete, ...masonry]} />
                 ) : route.path === "/library" ? (
                   <Library t={t} locale={prefs.locale} />
                 ) : (

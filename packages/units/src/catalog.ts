@@ -243,6 +243,7 @@ export const units = Object.freeze({
   "boq.m3": contract(standard.m3, "Cubic metre", "متر مكعب", "m³", "م³"),
   "boq.kg": contract(standard.kg, "Kilogram", "كيلوغرام", "kg", "كغ"),
   "boq.t": contract(standard.t, "Tonne", "طن متري", "t", "طن"),
+  "boq.trip": contract(standard.each, "Truck trip", "نقلة", "trip", "نقلة"),
   "boq.each": contract(standard.each, "Item", "عدد", "No.", "عدد"),
   "boq.ls": unit(
     "lump",

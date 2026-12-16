@@ -1,0 +1,464 @@
+import { z } from "zod";
+import { Decimal } from "decimal.js";
+import { divisions, type Category } from "@bunyan/boq-library";
+import {
+  units,
+  type UnitId,
+  convert,
+  input,
+  lookup,
+  references,
+  referenceStates,
+} from "@bunyan/units";
+export const D = Decimal.clone({ precision: 800 });
+const num = z
+  .string()
+  .regex(/^\d+(?:\.\d+)?$/)
+  .max(256);
+const text = z.string();
+const unit = z.custom<UnitId>(
+  (v) => typeof v === "string" && Object.hasOwn(units, v),
+);
+const material = z.object({
+  materialId: text.min(1),
+  name: text.min(1),
+  specification: text.default(""),
+  grade: text.default(""),
+  variant: text.default(""),
+  unit,
+  netQuantity: num,
+  wastePercentage: num.default("0"),
+  supplyQuantity: num.optional(),
+  quantityBasis: z.enum(["net", "inclusive"]),
+  sourceItemId: text.default(""),
+  assembly: text.default(""),
+  role: z.enum(["component", "composite"]).default("component"),
+});
+export type Material = z.input<typeof material>;
+const schema = z.object({
+  id: z.uuid(),
+  categoryId: text,
+  libraryItemId: text.default(""),
+  version: z.int().positive().default(1),
+  calculatorId: text.default(""),
+  recordId: text.default(""),
+  elementId: text.default(""),
+  source: text.default("manual"),
+  ar: text.min(1),
+  en: text.default(""),
+  specification: text.default(""),
+  unit,
+  gross: num,
+  deductions: num.default("0"),
+  waste: num.default("0"),
+  payable: num.nullable().default(null),
+  price: num.nullable().default(null),
+  actual: num.nullable().default(null),
+  reason: text.default(""),
+  evidence: text.default(""),
+  materials: z.array(material).default([]),
+  method: text.default(""),
+  reference: text.default(""),
+  status: z.enum(["verified", "review", "unavailable"]).default("unavailable"),
+  inputs: text.default(""),
+  formula: text.default(""),
+  snapshot: text.default(""),
+  created: z.iso.datetime(),
+  modified: z.iso.datetime(),
+});
+export type NewEntry = Omit<
+  z.input<typeof schema>,
+  "id" | "created" | "modified"
+>;
+const now = () => new Date().toISOString();
+const zero = () => new D(0);
+const str = (x: Decimal) => x.toFixed();
+function derive(raw: unknown) {
+  const x = schema.parse(raw);
+  const net = new D(x.gross).minus(x.deductions);
+  if (
+    net.lt(0) ||
+    (x.payable !== null && (!x.reason.trim() || !x.evidence.trim())) ||
+    !x.ar.trim()
+  )
+    throw Error("Invalid quantity or payment evidence");
+  const supply = net.mul(new D(x.waste).plus(100)).div(100);
+  const payment = x.payable ?? str(net);
+  if (
+    !Object.hasOwn(referenceStates, x.status) ||
+    (x.status === "verified" &&
+      !references.some((r) => r.id === x.reference && r.status === "verified"))
+  )
+    throw Error("Reference");
+  const materials = x.materials.map((m) => {
+    const qty =
+      m.quantityBasis === "net"
+        ? str(
+            new D(m.netQuantity)
+              .mul(new D(m.wastePercentage).plus(100))
+              .div(100),
+          )
+        : num.parse(m.supplyQuantity);
+    if (new D(qty).lt(m.netQuantity)) throw Error("Material quantity");
+    return { ...m, supplyQuantity: qty, sourceItemId: x.id };
+  });
+  return {
+    ...x,
+    materials,
+    net: str(net),
+    supply: str(supply),
+    payment,
+    amount: x.price === null ? null : str(new D(payment).mul(x.price)),
+  };
+}
+export type BOQEntry = ReturnType<typeof derive>;
+export function materialTotals(rows: BOQEntry[]) {
+  const groups = new Map<
+    string,
+    { name: string; unit: UnitId; spec: string; net: Decimal; supply: Decimal }
+  >();
+  for (const x of rows)
+    for (const m of x.materials) {
+      if (
+        m.assembly &&
+        m.role === "composite" &&
+        x.materials.some(
+          (c) => c.assembly === m.assembly && c.role === "component",
+        )
+      )
+        continue;
+      const info = lookup(m.unit);
+      const target =
+        info.kind === "physical"
+          ? info.base
+          : m.unit === "boq.t"
+            ? "boq.kg"
+            : m.unit;
+      const key = JSON.stringify([
+        m.materialId,
+        m.specification,
+        m.grade,
+        m.variant,
+        target,
+      ]);
+      const g = groups.get(key) ?? {
+        name: m.name,
+        unit: target,
+        spec: [m.specification, m.grade, m.variant].filter(Boolean).join(" · "),
+        net: zero(),
+        supply: zero(),
+      };
+      function normalized(v: string) {
+        if (target === m.unit) return new D(v);
+        const q = convert(input("1", m.unit), target);
+        return new D(v).mul(String(q.numerator)).div(String(q.denominator));
+      }
+      g.net = g.net.plus(normalized(m.netQuantity));
+      g.supply = g.supply.plus(normalized(m.supplyQuantity));
+      groups.set(key, g);
+    }
+  return [...groups.values()];
+}
+export function ordered(
+  categories: readonly Category[] = divisions,
+  parent: string | null = null,
+): Category[] {
+  return categories
+    .filter((c) => c.parentId === parent)
+    .flatMap((c) => [c, ...ordered(categories, c.id)]);
+}
+const meta = z
+  .object({
+    project: text,
+    client: text,
+    report: text,
+    date: text,
+    discount: num,
+    tax: num,
+    reserve: num,
+    lump: num,
+    contract: text,
+  })
+  .refine(
+    (info) =>
+      !!info.contract.trim() ||
+      [info.tax, info.reserve, info.lump, info.discount].every((v) =>
+        new D(v).isZero(),
+      ),
+  );
+type Meta = z.infer<typeof meta>;
+const history = z.array(z.object({ at: text, event: text }));
+const sourceKey = (x: NewEntry) =>
+  x.calculatorId && x.recordId
+    ? JSON.stringify([x.calculatorId, x.recordId])
+    : null;
+export function createBOQ(
+  projectId = "workspace",
+  storage?: Storage,
+  categories: readonly Category[] = divisions,
+) {
+  const key = "bunyan.boq:" + encodeURIComponent(projectId);
+  let rows: BOQEntry[] = [],
+    log: z.infer<typeof history> = [],
+    settings: Meta = {
+      project: "",
+      client: "",
+      report: "",
+      date: now().slice(0, 10),
+      discount: "0",
+      tax: "0",
+      reserve: "0",
+      lump: "0",
+      contract: "",
+    };
+  const undoStack: { rows: BOQEntry[]; settings: Meta }[] = [];
+  const listeners = new Set<() => void>();
+  let revision = 0,
+    warning = "";
+  function validate(list: unknown[]) {
+    const seen = new Set<string>();
+    return list.map((raw) => {
+      const x = derive(raw),
+        k = sourceKey(x);
+      if (
+        !categories.some((c) => c.id === x.categoryId) ||
+        seen.has(x.id) ||
+        (k && seen.has(k))
+      )
+        throw Error("Duplicate or unknown category");
+      seen.add(x.id);
+      if (k) seen.add(k);
+      return x;
+    });
+  }
+  try {
+    const data = storage?.getItem(key);
+    if (data) {
+      const parsed = JSON.parse(data);
+      if (![1, 2].includes(parsed.version)) throw Error();
+      const list = validate(parsed.version === 1 ? parsed.items : parsed.rows);
+      const info = meta.parse(parsed.settings ?? settings),
+        events = history.parse(parsed.log ?? []);
+      rows = list;
+      settings = info;
+      log = events;
+      if (parsed.version === 1)
+        storage?.setItem(
+          key,
+          JSON.stringify({ version: 2, rows, settings, log }),
+        );
+    }
+  } catch {
+    warning = "restore";
+    try {
+      storage?.setItem(
+        key + ".backup." + Date.now(),
+        storage.getItem(key) ?? "",
+      );
+    } catch {
+      storage = undefined;
+    }
+  }
+  function commit(
+    next: unknown[],
+    event: string,
+    info = settings,
+    saveUndo = true,
+  ) {
+    const valid = validate(next);
+    if (saveUndo) {
+      undoStack.push({ rows, settings });
+      if (undoStack.length > 25) undoStack.shift();
+    }
+    rows = valid;
+    settings = info;
+    log = [{ at: now(), event }, ...log];
+    try {
+      storage?.setItem(
+        key,
+        JSON.stringify({ version: 2, rows, settings, log }),
+      );
+      if (storage && warning === "save") warning = "";
+    } catch {
+      warning = "save";
+    }
+    revision++;
+    listeners.forEach((fn) => fn());
+  }
+  function addBOQItem(data: NewEntry | NewEntry[]) {
+    const list = [...rows],
+      ids: string[] = [],
+      events: string[] = [];
+    for (const item of Array.isArray(data) ? data : [data]) {
+      const k = sourceKey(item),
+        idx = k ? list.findIndex((x) => sourceKey(x) === k) : -1;
+      const prev = list[idx],
+        id = prev?.id ?? crypto.randomUUID();
+      const next = derive({
+        ...item,
+        id,
+        created: prev?.created ?? now(),
+        modified: now(),
+        price: prev ? prev.price : item.price,
+        ...(prev?.source === "override"
+          ? {
+              source: prev.source,
+              payable: prev.payable,
+              reason: prev.reason,
+              evidence: prev.evidence,
+            }
+          : {}),
+      });
+      if (prev) list[idx] = next;
+      else list.push(next);
+      ids.push(id);
+      events.push(
+        (prev ? "↻ " : "+ ") + id + " " + next.ar + " " + next.recordId,
+      );
+    }
+    commit(list, events.join(", "));
+    return ids;
+  }
+  function updateMany(edits: Map<string, Partial<NewEntry>>) {
+    if ([...edits.keys()].some((id) => !rows.some((x) => x.id === id)))
+      throw Error("Unknown entry");
+    const next = rows.map((old) => {
+      const patch = edits.get(old.id);
+      if (!patch) return old;
+      const x = {
+        ...old,
+        ...patch,
+        id: old.id,
+        created: old.created,
+        modified: now(),
+      };
+      if (patch.reference !== undefined && patch.reference !== old.reference)
+        x.status = patch.reference ? "review" : "unavailable";
+      if (patch.payable !== undefined && patch.payable !== null) {
+        if (!patch.reason?.trim() || !patch.evidence?.trim())
+          throw Error("Payment evidence required");
+        x.source = "override";
+      }
+      // A changed takeoff cannot safely rescale discrete units or fixed losses.
+      if (
+        !patch.materials &&
+        old.materials.length &&
+        (old.gross !== x.gross ||
+          old.deductions !== x.deductions ||
+          old.waste !== x.waste ||
+          old.unit !== x.unit)
+      ) {
+        x.materials = [];
+      }
+      return x;
+    });
+    commit(next, JSON.stringify([...edits]));
+  }
+  function updateBOQItem(id: string, changes: Partial<NewEntry>) {
+    updateMany(new Map([[id, changes]]));
+  }
+  function removeBOQItem(id: string) {
+    commit(
+      rows.filter((x) => x.id !== id),
+      "− " + id,
+    );
+  }
+  function duplicateBOQItem(id: string) {
+    const row = rows.find((x) => x.id === id);
+    if (!row) throw Error("Unknown item");
+    return addBOQItem({
+      ...row,
+      source: "copy",
+      calculatorId: "",
+      recordId: "",
+    });
+  }
+  function getCategoryTotals() {
+    return ordered(categories).map((category) => {
+      const items = rows
+        .filter((x) => x.categoryId === category.id)
+        .map((x, i) => ({
+          ...x,
+          number: category.code + "-" + String(i + 1).padStart(3, "0"),
+        }));
+      return {
+        category,
+        items,
+        total: items.reduce((s, x) => s.plus(x.amount ?? 0), zero()),
+        unpriced: items.filter((x) => x.price === null).length,
+      };
+    });
+  }
+  function getProjectTotal() {
+    const subtotal = getCategoryTotals().reduce(
+      (s, c) => s.plus(c.total),
+      zero(),
+    );
+    return {
+      subtotal,
+      total: subtotal
+        .minus(settings.discount)
+        .plus(settings.tax)
+        .plus(settings.reserve)
+        .plus(settings.lump),
+      priced: rows.filter((x) => x.price !== null).length,
+      unpriced: rows.filter((x) => x.price === null).length,
+    };
+  }
+  return {
+    addBOQItem,
+    updateMany,
+    updateBOQItem,
+    removeBOQItem,
+    duplicateBOQItem,
+    getBOQItems: () => rows,
+    getCategoryTotals,
+    getMaterialTotals: () => materialTotals(rows),
+    getProjectTotal,
+    get settings() {
+      return settings;
+    },
+    get log() {
+      return log;
+    },
+    get warning() {
+      return warning;
+    },
+    subscribe(fn: () => void) {
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    },
+    revision: () => revision,
+    configure(patch: Partial<Meta>) {
+      const info = meta.parse({ ...settings, ...patch });
+      commit(rows, JSON.stringify(patch), info);
+    },
+    undo() {
+      const last = undoStack.pop();
+      if (last) commit(last.rows, "↶", last.settings, false);
+    },
+    move(id: string, by: number) {
+      const list = [...rows],
+        i = list.findIndex((x) => x.id === id),
+        x = list[i]!,
+        group = list.filter((r) => r.categoryId === x.categoryId),
+        other = group[group.indexOf(x) + by];
+      if (other) {
+        list[i] = other;
+        list[rows.indexOf(other)] = x;
+        commit(list, "↕ " + id);
+      }
+    },
+  };
+}
+export const boq = createBOQ(
+  undefined,
+  typeof window === "undefined"
+    ? undefined
+    : ({
+        getItem: (k: string) => localStorage.getItem(k),
+        setItem: (k: string, v: string) => localStorage.setItem(k, v),
+      } as Storage),
+);

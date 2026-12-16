@@ -1,3 +1,5 @@
+import { routes } from "../routes.ts";
+import { transferEarth } from "../boq/adapters.ts";
 import {
   row,
   truckDefaults,
@@ -65,6 +67,7 @@ export const attempt = <A>(fn: () => A, t: T) => {
   }
 };
 export type Summary = {
+  gross?: Num | undefined;
   loose?: Num | null | undefined;
   net?: Num | undefined;
   kg?: Num | null | undefined;
@@ -76,17 +79,23 @@ export const show = (n: Num | null | undefined) => (n ? fmt(n) : "—");
 let sequence = 1;
 export const newRow = (prefix: string) =>
   row(prefix + String(++sequence).padStart(2, "0"));
-export type SoilLine = Omit<Line, "work"> & {
-  rock?: boolean;
-  floor?: boolean;
-  imported?: boolean;
-  subbase?: boolean;
-  grading?: boolean;
-  zones: string[];
-  basis: string;
-  audit: string;
+type Measurement = {
+  engineering?: string | undefined;
+  before?: string | undefined;
+  supplies?: { id: string; kind: string; loose: string }[] | undefined;
 };
-type Transfer = Line & { audit: string };
+export type SoilLine = Measurement &
+  Omit<Line, "work"> & {
+    rock?: boolean;
+    floor?: boolean;
+    imported?: boolean;
+    subbase?: boolean;
+    grading?: boolean;
+    zones: string[];
+    basis: string;
+    audit: string;
+  };
+type Transfer = Measurement & Line & { audit: string };
 let state = {
   road: false,
   ref: "special" as Source,
@@ -121,6 +130,7 @@ function subscribe(fn: () => void) {
 }
 export const useSheet = () => useSyncExternalStore(subscribe, () => state);
 export function set(patch: Partial<State>) {
+  transferEarth(state, patch, routes);
   state = { ...state, ...patch };
   listeners.forEach((fn) => fn());
 }
