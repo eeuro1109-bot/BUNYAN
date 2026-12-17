@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { units, referenceStates, type UnitId } from "@bunyan/units";
 import { routes } from "../routes.ts";
 import { construction, earthEntries } from "./adapters.ts";
@@ -24,9 +24,12 @@ export default function Boq({
   useSyncExternalStore(boq.subscribe, boq.revision);
   const lang = t("ar", "en") as "ar" | "en",
     ar = lang === "ar";
+  const [engineering, showEngineering] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [chapter, setChapter] = useState("");
   const [manualUnit, setManualUnit] = useState<UnitId | "">("");
   const [search, find] = useState(""),
-    [used, toggle] = useState(false),
+    [used, toggle] = useState(true),
     [sort, order] = useState(""),
     [filter, select] = useState(""),
     [fold, collapse] = useState<string[]>([]),
@@ -40,17 +43,21 @@ export default function Boq({
   const desc = (x: BOQEntry) => x[lang] || x.ar;
   const status = (x: BOQEntry) => (ar ? referenceStates[x.status] : x.status);
   const money = (n: string | null) =>
-    n === null ? t("غير مسعّر", "Unpriced") : n;
+    n === null
+      ? t("غير مسعّر", "Unpriced")
+      : n.replace(/\B(?=(\d{3})+(?!\d))/g, (m, i) =>
+          n.slice(0, i).includes(".") ? m : ",",
+        );
   const heads = [
-    "#",
-    t("وصف الفقرة والمواصفة", "Description & specification"),
+    t("رقم الفقرة", "Item No."),
+    t("وصف الفقرة والمواصفات الفنية", "Description & specification"),
     t("الوحدة", "Unit"),
     t("الصافي", "Net"),
     t("الهدر %", "Waste %"),
     t("التجهيز", "Supply"),
-    t("الدفع", "Payable"),
-    t("سعر الوحدة IQD", "Rate IQD"),
-    t("المبلغ IQD", "Amount IQD"),
+    t("الكمية التعاقدية", "Payable qty."),
+    t("سعر الوحدة (د.ع)", "Rate IQD"),
+    t("المبلغ الكلي (د.ع)", "Amount IQD"),
   ];
   const mats = boq.getMaterialTotals(),
     matHeads = [
@@ -67,38 +74,97 @@ export default function Boq({
     ["lump", t("مبلغ مقطوع", "Lump sum")],
   ] as const;
   const sumLabel = t("مجموع المسعّر", "Priced subtotal");
-  const financial = [
-    [sumLabel, total.subtotal.toFixed()],
-    ...adjustments.map(([k, label]) => [label, meta[k]]),
-    [t("الإجمالي", "Total"), total.total.toFixed()],
-  ];
+  const charges = adjustments.filter(([k]) => new D(meta[k]).gt(0));
+  const totalLabel = total.unpriced
+    ? t("مجموع الفقرات المسعّرة", "Priced items total")
+    : t("المجموع الكلي", "Grand total");
+  const finalAmount =
+    total.priced || charges.length ? total.total.toFixed() : null;
+  const financial: [string, string | null][] = [];
+  if (charges.length)
+    financial.push(
+      [sumLabel, total.priced ? total.subtotal.toFixed() : null],
+      ...charges.map(([k, label]): [string, string] => [
+        label,
+        (k === "discount" ? "-" : "") + meta[k],
+      ]),
+    );
+  financial.push([
+    charges.length ? t("المجموع بعد التسويات", "Adjusted total") : totalLabel,
+    finalAmount,
+  ]);
+  function currency(v: string | null) {
+    return v === null ? money(null) : money(v) + t(" د.ع", " IQD");
+  }
+  function subtotal(list: BOQEntry[]) {
+    const priced = list.filter((x) => x.amount !== null);
+    return priced.length
+      ? priced.reduce((s, x) => s.plus(x.amount!), new D(0)).toFixed()
+      : null;
+  }
+  const columns = engineering
+    ? [0, 1, 2, 3, 4, 5, 6, 7, 8]
+    : [0, 1, 2, 6, 7, 8];
+  const mainHeads = [0, 1, 2, 6, 7, 8].map((i) => heads[i]!);
+  const active = groups.filter((g) => g.items.length);
+  const caption = (g: (typeof groups)[number]) =>
+    g.category.code + " · " + g.category.name[lang];
+  const summaryLabel = (n: number) =>
+    n
+      ? t("مجموع المسعّر فقط", "Priced items only") +
+        " · " +
+        n +
+        " " +
+        money(null)
+      : t("مجموع الباب", "Division total");
+  const reportRows = active.flatMap((g) => [
+    [g.category.code, g.category.name[lang], "", "", "", ""],
+    ...g.items.map((x) => [
+      x.number,
+      [desc(x), x.specification].filter(Boolean).join(" — "),
+      symbol(x.unit),
+      x.payment,
+      x.price ?? money(null),
+      x.amount ?? money(null),
+    ]),
+    [
+      "",
+      summaryLabel(g.unpriced),
+      "",
+      "",
+      "",
+      subtotal(g.items) ?? money(null),
+    ],
+  ]);
+  function openAdd(category: string) {
+    dialog.current?.querySelector("form")?.reset();
+    setChapter(category);
+    setManualUnit("");
+    dialog.current?.showModal();
+  }
   function exportFile(excel: boolean) {
     const sheets: Sheet[] = [
       {
         name: t("جدول الكميات", "BOQ"),
         rows: [
-          heads,
-          ...all.map((x) => [
-            x.number,
-            desc(x) + " " + x.specification,
-            symbol(x.unit),
-            +x.net,
-            +x.waste,
-            +x.supply,
-            +x.payment,
-            numeric(x.price),
-            numeric(x.amount),
-          ]),
+          mainHeads,
+          ...reportRows.map((row) =>
+            row.map((value, i) =>
+              excel &&
+              i >= 3 &&
+              /^\d+(?:\.\d+)?$/.test(value) &&
+              value.replace(/\D/g, "").length <= 15
+                ? Number(value)
+                : value,
+            ),
+          ),
           ...financial.map(([label, v]) => [
             "",
             label!,
             "",
             "",
             "",
-            "",
-            "",
-            "",
-            Number(v),
+            numeric(v) ?? money(null),
           ]),
         ],
       },
@@ -106,10 +172,10 @@ export default function Boq({
         name: t("خلاصة الأبواب", "Divisions"),
         rows: [
           ["#", t("الباب", "Division"), "IQD", money(null)],
-          ...groups.map((g) => [
+          ...active.map((g) => [
             g.category.code,
             g.category.name[lang],
-            g.total.toNumber(),
+            numeric(subtotal(g.items)) ?? money(null),
             g.unpriced,
           ]),
         ],
@@ -133,7 +199,10 @@ export default function Boq({
           [
             "#",
             t("المصدر", "Source"),
-            "Gross",
+            heads[3]!,
+            heads[4]!,
+            heads[5]!,
+            t("الإجمالي", "Gross"),
             "Deductions",
             "Actual",
             "Formula",
@@ -153,6 +222,9 @@ export default function Boq({
               (_, i) => [
                 x.number,
                 x.calculatorId + " " + x.recordId,
+                +x.net,
+                +x.waste,
+                +x.supply,
                 +x.gross,
                 +x.deductions,
                 numeric(x.actual),
@@ -232,7 +304,17 @@ export default function Boq({
         if (!x) throw Error();
         const patch: Partial<NewEntry> = {};
         line.split("\t").forEach((v, j) => {
-          const col = td.cellIndex + j;
+          const col = columns[td.cellIndex + j];
+          if (col === undefined) throw Error();
+          if (
+            col === 6 &&
+            !engineering &&
+            !x.calculatorId &&
+            x.payable === null
+          ) {
+            patch.gross = new D(decimal(v)).plus(x.deductions).toFixed();
+            return;
+          }
           if (col === 1) patch[lang] = v;
           else if (col === 3)
             patch.gross = new D(decimal(v)).plus(x.deductions).toFixed();
@@ -255,7 +337,7 @@ export default function Boq({
         <input
           key={label + v}
           aria-label={label}
-          placeholder={label}
+          placeholder={label === heads[7] ? money(null) : label}
           defaultValue={v}
           onBlur={(e) => {
             const s = e.currentTarget.value.trim();
@@ -285,6 +367,23 @@ export default function Boq({
       | "reference",
     label: string,
   ) {
+    if (k === "ar" || k === "en" || k === "specification")
+      return (
+        <textarea
+          aria-label={label}
+          placeholder={label}
+          key={k + x[k]}
+          rows={k === "specification" ? 1 : 2}
+          defaultValue={k === lang ? desc(x) : x[k]}
+          onBlur={(e) => {
+            const v = e.target.value.trim();
+            if (v !== (k === lang ? desc(x) : x[k])) {
+              e.target.value = x[k];
+              run(() => boq.updateBOQItem(x.id, { [k]: v }));
+            }
+          }}
+        />
+      );
     return field(label, x[k] ?? "", (v) => {
       if (k === "payment") {
         const reason = prompt(t("سبب تعديل الدفع", "Payment reason"), x.reason),
@@ -342,33 +441,137 @@ export default function Boq({
   }
   return (
     <div className="master">
-      <h2>{t("جدول الكميات", "Bill of quantities")} · IQD</h2>
-      <div className="btools">
-        {(
-          [
-            ["project", t("المشروع", "Project")],
-            ["client", t("الجهة", "Client")],
-            ["date", t("التاريخ", "Date")],
-            ["report", t("رقم التقرير", "Report No.")],
-            ["contract", t("سند التسويات", "Adjustment clause")],
-            ...adjustments,
-          ] as const
-        ).map(([k, l]) => (
-          <label key={k}>
-            {l}
-            {field(l, meta[k], (v) => boq.configure({ [k]: v }))}
+      <header className="btools btitle screen">
+        <h2>{t("جدول الكميات", "Bill of quantities")}</h2>{" "}
+        <button onClick={() => exportFile(true)}>XLSX</button>
+        <button onClick={() => exportFile(false)}>CSV</button>
+        <button onClick={() => window.print()}>
+          {t("طباعة", "Print")} / PDF
+        </button>
+        <button data-variant="primary" onClick={() => openAdd(filter)}>
+          {t("＋ إضافة فقرة", "＋ Add item")}
+        </button>
+      </header>
+      <dialog ref={dialog}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!manualUnit || !chapter) return;
+            const form = new FormData(e.currentTarget);
+            const description = String(form.get("description")).trim();
+            if (!description) return;
+            run(() => {
+              boq.addBOQItem({
+                categoryId: chapter,
+                ar: description,
+                en: ar ? "" : description,
+                unit: manualUnit,
+                gross: decimal(String(form.get("quantity"))),
+              });
+              find("");
+              if (filter) select(chapter);
+              collapse(fold.filter((x) => x !== chapter));
+              dialog.current?.close();
+              e.currentTarget.reset();
+            });
+          }}
+        >
+          <h3>{t("إضافة فقرة", "Add item")}</h3>
+          <label>
+            {t("الباب", "Division")}
+            <select
+              required
+              value={chapter}
+              onChange={(e) => setChapter(e.target.value)}
+            >
+              <option value="">—</option>
+              {groups.map((g) => (
+                <option value={g.category.id} key={g.category.id}>
+                  {caption(g)}
+                </option>
+              ))}
+            </select>
           </label>
-        ))}
-      </div>
-      <div className="card btools">
-        {financial.map(([l, v]) => (
-          <strong key={l}>
-            {l} · {v}
-          </strong>
-        ))}
+          <label>
+            {heads[1]}
+            <textarea name="description" required />
+          </label>
+          <label>
+            {heads[2]}{" "}
+            <select
+              required
+              aria-label={t("وحدة البند اليدوي", "Manual item unit")}
+              value={manualUnit}
+              onChange={(e) => setManualUnit(e.target.value as UnitId)}
+            >
+              <option value="">
+                {t("وحدة البند اليدوي", "Manual item unit")}
+              </option>
+              {Object.entries(units)
+                .sort(
+                  ([, a], [, b]) =>
+                    Number(b.kind === "contractual") -
+                    Number(a.kind === "contractual"),
+                )
+                .map(([id, u]) => (
+                  <option key={id} value={id}>
+                    {u.symbol[lang]} · {u.name[lang]}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            {heads[6]}
+            <input name="quantity" required type="number" min="0" step="any" />
+          </label>
+          <div className="btools">
+            <button data-variant="primary">{t("إضافة", "Add")}</button>
+            <button type="button" onClick={() => dialog.current?.close()}>
+              {t("إلغاء", "Cancel")}
+            </button>
+          </div>
+        </form>
+      </dialog>
+      <details className="card screen setup">
+        <summary>
+          {t(
+            "بيانات المشروع والتسويات التعاقدية",
+            "Project information and contractual adjustments",
+          )}{" "}
+          · {meta.project || "—"}
+        </summary>
+        <div className="btools">
+          {(
+            [
+              ["project", t("المشروع", "Project")],
+              ["client", t("الجهة", "Client")],
+              ["date", t("التاريخ", "Date")],
+              ["report", t("رقم التقرير", "Report No.")],
+              ["contract", t("سند التسويات", "Adjustment clause")],
+              ...adjustments,
+            ] as const
+          ).map(([k, l]) => (
+            <label key={k}>
+              {l}
+              {field(l, meta[k], (v) => boq.configure({ [k]: v }))}
+            </label>
+          ))}
+        </div>
+        <small>
+          {t(
+            "أدخل مبالغ التسويات بالدينار العراقي وفق سند العقد.",
+            "Enter adjustments as IQD amounts per contract.",
+          )}
+        </small>
+      </details>
+      <div className="btools summaryLine screen">
+        <strong>{meta.project || t("خلاصة المشروع", "Project summary")}</strong>
         <span>
-          {t("مسعّر", "Priced")} {total.priced} · {money(null)} {total.unpriced}
+          {total.priced} {t("مسعّرة", "priced")} · {total.unpriced} {money(null)}
         </span>
+        <b>
+          {financial.at(-1)![0]}　<bdi>{currency(finalAmount)}</bdi>
+        </b>
       </div>
       {boq.warning && (
         <p role="alert">
@@ -379,12 +582,24 @@ export default function Boq({
       )}
       {error && <p role="alert">{error}</p>}
       <div className="btools screen">
+        <button
+          aria-pressed={engineering}
+          onClick={() => showEngineering(!engineering)}
+        >
+          {t("تفاصيل الحصر", "Takeoff columns")}
+        </button>
         <input
           placeholder={t("بحث", "Search")}
           value={search}
           onChange={(e) => find(e.target.value)}
         />
-        <select value={filter} onChange={(e) => select(e.target.value)}>
+        <select
+          value={filter}
+          onChange={(e) => {
+            select(e.target.value);
+            if (e.target.value) toggle(false);
+          }}
+        >
           <option value="">{t("كل الأبواب", "All divisions")}</option>
           {groups.map(({ category: c }) => (
             <option key={c.id} value={c.id}>
@@ -397,22 +612,16 @@ export default function Boq({
           <option value="name">{heads[1]}</option>
           <option value="amount">{heads[8]} ↓</option>
         </select>
-        <button aria-pressed={used} onClick={() => toggle(!used)}>
+        <button
+          aria-pressed={used}
+          onClick={() => {
+            toggle(!used);
+            select("");
+          }}
+        >
           {used ? "✓ " : ""}
           {t("المستخدمة فقط", "Used only")}
         </button>
-        <select
-          aria-label={t("وحدة البند اليدوي", "Manual item unit")}
-          value={manualUnit}
-          onChange={(e) => setManualUnit(e.target.value as UnitId)}
-        >
-          <option value="">{t("وحدة البند اليدوي", "Manual item unit")}</option>
-          {Object.entries(units).map(([id, u]) => (
-            <option key={id} value={id}>
-              {u.symbol[lang]} · {id}
-            </option>
-          ))}
-        </select>
         <button
           onClick={() =>
             run(() => {
@@ -434,19 +643,24 @@ export default function Boq({
           {t("ترحيل سجلات الجلسة غير المدرجة", "Import missing session rows")}
         </button>
         <button onClick={() => boq.undo()}>↶ {t("تراجع", "Undo")}</button>
-        <button onClick={() => exportFile(true)}>XLSX</button>
-        <button onClick={() => exportFile(false)}>CSV</button>
-        <button onClick={() => window.print()}>
-          {t("طباعة", "Print")} / PDF
-        </button>
       </div>
-      <small className="screen">
-        {t(
-          "تعديل الكميات أو الهدر يستلزم إعادة ترحيل المواد من الحاسبة. التسويات مبالغ بالدينار.",
-          "Quantity or waste changes require a fresh material transfer. Adjustments are IQD amounts.",
-        )}
-      </small>
-      <div className="bscroll">
+      {engineering && (
+        <small className="screen">
+          {t(
+            "تعديل الكميات أو الهدر يستلزم إعادة ترحيل المواد من الحاسبة. التسويات مبالغ بالدينار.",
+            "Quantity or waste changes require a fresh material transfer. Adjustments are IQD amounts.",
+          )}
+        </small>
+      )}
+      {used && !filter && !all.length && (
+        <div className="emptyBoq screen">
+          {t(
+            "أضف فقرة أو رحّل الكميات من الحاسبات لبدء الجدول.",
+            "Add an item or transfer a calculator result to start.",
+          )}
+        </div>
+      )}
+      <div className="bscroll screen ledger" data-wide={engineering}>
         <table
           onPaste={paste}
           onKeyDown={(e) => {
@@ -472,8 +686,8 @@ export default function Boq({
         >
           <thead>
             <tr>
-              {heads.map((h) => (
-                <th key={h}>{h}</th>
+              {columns.map((i) => (
+                <th key={i}>{heads[i]}</th>
               ))}
               <th className="screen">{t("إجراءات", "Actions")}</th>
             </tr>
@@ -487,7 +701,7 @@ export default function Boq({
             );
             if (
               (filter && filter !== c.id) ||
-              (used && !items.length) ||
+              (used && !filter && !items.length) ||
               (search && !list.length)
             )
               return null;
@@ -501,7 +715,7 @@ export default function Boq({
             return (
               <tbody key={c.id}>
                 <tr className="band">
-                  <th colSpan={9}>
+                  <th colSpan={columns.length}>
                     <button
                       aria-expanded={!closed}
                       onClick={() =>
@@ -515,32 +729,10 @@ export default function Boq({
                       {closed ? "+" : "−"} {c.code} · {c.name[lang]} (
                       {items.length})
                     </button>{" "}
-                    {sum.toFixed()} IQD · {unpriced} {money(null)}
+                    {closed && <bdi>{currency(subtotal(items))}</bdi>}
                   </th>
                   <td className="screen">
-                    <button
-                      onClick={() => {
-                        if (!manualUnit) {
-                          warn(
-                            t(
-                              "اختر وحدة البند اليدوي أولاً",
-                              "Choose a manual item unit first",
-                            ),
-                          );
-                          return;
-                        }
-                        warn("");
-                        boq.addBOQItem({
-                          categoryId: c.id,
-                          ar: "بند يدوي",
-                          en: "Manual item",
-                          unit: manualUnit,
-                          gross: "0",
-                        });
-                        collapse(fold.filter((x) => x !== c.id));
-                        find("");
-                      }}
-                    >
+                    <button onClick={() => openAdd(c.id)}>
                       ＋ {t("إضافة", "Add")}
                     </button>
                   </td>
@@ -631,15 +823,39 @@ export default function Boq({
                           </>
                         )}
                       </td>
-                      <td>{cell(x, "net", heads[3]!)}</td>
-                      <td>{cell(x, "waste", heads[4]!)}</td>
-                      <td>{x.supply}</td>
-                      <td>{cell(x, "payment", heads[6]!)}</td>
+                      {engineering && (
+                        <>
+                          <td>{cell(x, "net", heads[3]!)}</td>
+                          <td>{cell(x, "waste", heads[4]!)}</td>
+                          <td>{x.supply}</td>
+                        </>
+                      )}
+                      <td>
+                        {cell(
+                          x,
+                          !engineering && !x.calculatorId && x.payable === null
+                            ? "net"
+                            : "payment",
+                          heads[6]!,
+                        )}
+                      </td>
                       <td>{cell(x, "price", heads[7]!)}</td>
-                      <td>{money(x.amount)}</td>
-                      <td className="screen">
-                        <button onClick={() => boq.move(x.id, -1)}>↑</button>
-                        <button onClick={() => boq.move(x.id, 1)}>↓</button>
+                      <td className="amount">
+                        <bdi>{money(x.amount)}</bdi>
+                      </td>
+                      <td className="screen operations">
+                        <button
+                          aria-label={t("نقل لأعلى", "Move up")}
+                          onClick={() => boq.move(x.id, -1)}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          aria-label={t("نقل لأسفل", "Move down")}
+                          onClick={() => boq.move(x.id, 1)}
+                        >
+                          ↓
+                        </button>
                         <button onClick={() => boq.duplicateBOQItem(x.id)}>
                           {t("تكرار", "Copy")}
                         </button>
@@ -649,31 +865,88 @@ export default function Boq({
                       </td>
                     </tr>
                   ))}
+                {!closed && list.length > 0 && (
+                  <tr className="subtotal">
+                    <th colSpan={columns.length - 1}>
+                      {summaryLabel(
+                        list.filter((x) => x.amount === null).length,
+                      )}{" "}
+                      {search && t("· نتائج البحث", "· filtered")}
+                    </th>
+                    <td className="amount">
+                      <bdi>{money(subtotal(list))}</bdi>
+                    </td>
+                    <td />
+                  </tr>
+                )}
               </tbody>
             );
           })}
         </table>
       </div>
-      <h3>{t("حصر المواد", "Material takeoff")}</h3>
-      {materialTable(mats)}
-      <p>
-        {t("دون تفاصيل مواد", "Missing materials")} ·{" "}
-        {all
-          .filter((x) => !x.materials.length)
-          .map((x) => x.number)
-          .join(", ") || "—"}
-      </p>
-      {groups
-        .filter((g) => g.items.length)
-        .map((g) => (
-          <details className="screen" key={g.category.id}>
-            <summary>
-              {g.category.name[lang]} · {g.total.toFixed()} IQD
-            </summary>
-            {materialTable(materialTotals(g.items))}
-          </details>
+      <div className="printReport">
+        <h2>{t("جدول الكميات", "Bill of quantities")} · IQD</h2>
+        <p>
+          {t("المشروع", "Project")} {meta.project || "—"}　
+          {t("الجهة", "Client")} {meta.client || "—"}　{t("التقرير", "Report")}{" "}
+          {meta.report || "—"}　{meta.date}
+        </p>
+        <table>
+          <thead>
+            <tr>
+              {mainHeads.map((h) => (
+                <th key={h}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {reportRows.map((r, i) => (
+              <tr key={i} className={r[2] ? "" : "subtotal"}>
+                {r.map((v, j) => (
+                  <td key={j}>{j >= 3 ? money(v) : v}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="settlement">
+        {charges.length > 0 && (
+          <small>
+            {t("سند التسويات", "Adjustment clause")} · {meta.contract}
+          </small>
+        )}
+        {financial.map(([l, v]) => (
+          <div key={l}>
+            <span>{l}</span>
+            <bdi>{currency(v)}</bdi>
+          </div>
         ))}
-      <details className="screen">
+      </div>
+      <details className="screen card">
+        <summary>
+          {t("حصر المواد", "Material takeoff")} ({mats.length})
+        </summary>
+        {materialTable(mats)}
+        <p>
+          {t("دون تفاصيل مواد", "Missing materials")} ·{" "}
+          {all
+            .filter((x) => !x.materials.length)
+            .map((x) => x.number)
+            .join(", ") || "—"}
+        </p>
+        {groups
+          .filter((g) => g.items.length)
+          .map((g) => (
+            <details className="screen" key={g.category.id}>
+              <summary>
+                {g.category.name[lang]} · {currency(subtotal(g.items))}
+              </summary>
+              {materialTable(materialTotals(g.items))}
+            </details>
+          ))}
+      </details>
+      <details className="screen card">
         <summary>{t("سجل التعديلات", "Audit log")}</summary>
         {boq.log.map((l, i) => (
           <p key={i}>
@@ -681,7 +954,7 @@ export default function Boq({
           </p>
         ))}
       </details>
-      <details className="screen" open>
+      <details className="screen card">
         <summary>
           {t("سجلات الأعمال الترابية للجلسة", "Session earthwork records")}
         </summary>

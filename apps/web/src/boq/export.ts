@@ -132,7 +132,7 @@ export function workbook(sheets: Sheet[], rtl: boolean) {
                 .map((v, k) =>
                   typeof v === "number"
                     ? '<c s="' +
-                      (String(rows[0]?.[k]).includes("IQD") ? 2 : 0) +
+                      (/IQD|د\.ع/.test(String(rows[0]?.[k])) ? 2 : 0) +
                       '"><v>' +
                       v +
                       "</v></c>"

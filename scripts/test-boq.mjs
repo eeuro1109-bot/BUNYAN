@@ -14,26 +14,35 @@ try {
   page.setDefaultTimeout(8000);
   await page.goto(root + "#/boq");
   const master = page.locator(".master");
-  await master.locator(".btools select").last().selectOption("boq.m3");
-  await master.locator(".band button").nth(1).click();
+  await master.locator(".btitle button[data-variant=primary]").click();
+  const dialog = master.locator("dialog");
+  await dialog.locator("select").first().selectOption({ index: 1 });
+  await dialog.locator("select").last().selectOption("boq.m3");
+  await dialog.locator("textarea").fill("=1+1");
+  await dialog.locator("input").fill("100");
+  await dialog.locator("button").first().click();
+  assert.equal(await master.locator(".ledger thead th").count(), 7);
+  const toggle = master.getByRole("button", { name: "تفاصيل الحصر" });
+  await toggle.click();
   const row = master.locator("tr[data-id]").first();
   async function edit(column, value) {
     const input = row.locator("td").nth(column).locator("input").first();
     await input.fill(value);
     await input.press("Tab");
   }
-  await edit(1, "=1+1");
+
   await edit(3, "100");
   await edit(4, "5");
   await edit(7, "150000");
   const id = await row.getAttribute("data-id");
   await page.reload();
+  await toggle.click();
   assert.equal(await row.getAttribute("data-id"), id);
   assert.equal(await row.locator("td").nth(5).innerText(), "105");
-  assert.equal(await row.locator("td").nth(8).innerText(), "15000000");
+  assert.equal(await row.locator("td").nth(8).innerText(), "15,000,000");
   page.on("dialog", (d) => d.accept("CO-01"));
   await edit(6, "105");
-  assert.equal(await row.locator("td").nth(8).innerText(), "15750000");
+  assert.equal(await row.locator("td").nth(8).innerText(), "15,750,000");
   async function download(type) {
     const event = page.waitForEvent("download");
     await master.getByText(type, { exact: true }).click();
@@ -49,7 +58,9 @@ try {
   const csv = (await download("CSV")).toString();
   assert.ok(csv.startsWith("\ufeff"));
   assert.ok(csv.includes("'=1+1"));
+  await master.locator(".band button").first().click();
   await page.emulateMedia({ media: "print" });
+  assert.match(await master.locator(".printReport").innerText(), /15,750,000/);
   assert.ok(await master.locator("p.paper").isVisible());
   assert.ok((await page.pdf({ preferCSSPageSize: true })).length > 5000);
   await page.emulateMedia({ media: "screen" });

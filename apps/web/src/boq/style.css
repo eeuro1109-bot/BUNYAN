@@ -153,3 +153,226 @@
     width: 30%;
   }
 }
+.master .printReport {
+  display: none;
+}
+.master dialog {
+  border: var(--border);
+  border-radius: var(--panel);
+  color: var(--text);
+  background: var(--surface);
+  width: min(29rem, 92vw);
+  padding: var(--s6);
+}
+.master dialog::backdrop {
+  background: #08233780;
+}
+.master dialog form {
+  display: grid;
+  gap: var(--s4);
+}
+.master textarea {
+  width: 100%;
+  font: inherit;
+  line-height: 1.55;
+  resize: vertical;
+  background: var(--surface);
+  color: inherit;
+  border: var(--border);
+  border-radius: var(--radius);
+  padding: var(--s2);
+  field-sizing: fixed;
+}
+.master .btitle h2 {
+  margin: 0;
+  margin-inline-end: auto;
+}
+.master .btitle button[data-variant="primary"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.master .setup,
+.master > details.card {
+  padding: var(--s2) var(--s4);
+}
+.master .setup .btools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  margin-block: var(--s3);
+}
+.master .summaryLine {
+  padding: var(--s4);
+  border-inline-start: 4px solid var(--accent);
+  background: var(--soft);
+  border-radius: var(--radius);
+}
+.master .summaryLine b {
+  margin-inline-start: auto;
+  color: var(--accent);
+}
+.master .emptyBoq {
+  padding: var(--s5);
+  text-align: center;
+  color: var(--muted);
+}
+.master .ledger > table {
+  min-width: 57rem;
+}
+.master .ledger > table > thead th {
+  font-size: var(--xs);
+  text-align: center;
+  white-space: normal;
+}
+.master .ledger > table > thead th:nth-child(2) {
+  width: 30%;
+  text-align: start;
+}
+.master .ledger tr[data-id] > td:not(:nth-child(2)) {
+  text-align: center;
+}
+.master .ledger tr[data-id] > td:nth-child(2) {
+  min-width: 16rem;
+}
+.master .ledger tr[data-id] > td:nth-child(2) > textarea,
+.master .ledger td > input {
+  border: 1px solid transparent;
+  background: transparent;
+}
+.master .ledger tr[data-id] > td:nth-child(2) > textarea:hover,
+.master .ledger td > input:hover {
+  border: var(--border);
+}
+.master .ledger td > input {
+  min-width: 5rem;
+  text-align: center;
+  direction: ltr;
+}
+.master .ledger td > select {
+  min-width: 4.5rem;
+}
+.master .ledger .amount {
+  text-align: end;
+  font-weight: var(--bold);
+  white-space: normal;
+}
+.master .subtotal {
+  background: var(--canvas);
+  font-weight: var(--bold);
+}
+.master .subtotal th {
+  text-align: end;
+}
+.master .settlement {
+  margin-inline-start: auto;
+  width: min(100%, 30rem);
+  break-inside: avoid;
+}
+.master .settlement > div {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--s3);
+  border-bottom: var(--border);
+}
+.master .settlement > div:last-child {
+  background: var(--ink);
+  color: white;
+  font-weight: var(--bold);
+}
+@media print {
+  .master .printReport {
+    display: block;
+  }
+  .master .settlement > div:last-child {
+    background: white;
+    color: black;
+  }
+  .master .printReport table td,
+  .master .printReport table th {
+    border: 1px solid #555;
+    border-inline-end: 0;
+    text-align: center;
+  }
+  .master .printReport table :is(td, th):last-child {
+    border-inline-end: 1px solid #555;
+  }
+  .master .printReport table :is(td, th):nth-child(2) {
+    width: 40%;
+    text-align: start;
+  }
+  .master .printReport table {
+    border-collapse: collapse;
+  }
+  .master .printReport h2 {
+    text-align: center;
+  }
+  .master .printReport .subtotal {
+    break-after: avoid;
+  }
+}
+.master .ledger textarea {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  field-sizing: fixed;
+  resize: vertical;
+}
+.master .ledger > table {
+  table-layout: fixed;
+  min-width: 57rem;
+}
+.master .ledger[data-wide="true"] > table {
+  min-width: 78rem;
+}
+.master .ledger > table > thead th:first-child {
+  width: 5rem;
+}
+.master .ledger > table > thead th:nth-child(3) {
+  width: 6rem;
+}
+.master .ledger > table > thead th:last-child {
+  width: 9rem;
+}
+.master .ledger > table > thead th:nth-last-child(2) {
+  width: 10rem;
+}
+.master .ledger .amount {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.master .ledger tr[data-id] > td:nth-child(2) > textarea {
+  padding: var(--s1);
+  line-height: 1.5;
+}
+.master .ledger tr[data-id] > td:nth-child(2) > textarea:nth-child(2) {
+  font-size: var(--xs);
+}
+.master .ledger td > input {
+  padding: var(--s1);
+  min-width: 0;
+}
+.master .ledger .band th {
+  background: var(--soft);
+}
+.master .ledger .subtotal td {
+  background: var(--canvas);
+}
+
+.master .ledger .operations button {
+  padding-inline: var(--s1);
+  font-size: var(--xs);
+  min-width: 1.6rem;
+}
+.master .ledger .operations button:last-child {
+  color: var(--error);
+}
+.master .ledger .operations {
+  padding-inline: var(--s1);
+}
+.master .ledger .band button {
+  white-space: normal;
+  text-align: start;
+}
+.master .printReport td {
+  white-space: pre-wrap;
+}

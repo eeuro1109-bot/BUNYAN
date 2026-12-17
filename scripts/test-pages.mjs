@@ -244,6 +244,12 @@ try {
   await calc.getByLabel(/رقم وثيقة/).fill("test approval");
   await calc.getByText("نقل المقبول إلى BOQ").click();
   await calc.locator('a[href="#/boq"]').click();
+  await page
+    .locator(".master details")
+    .filter({ has: page.locator(".scBody") })
+    .locator("summary")
+    .first()
+    .click();
   await page.locator(".scBody").getByText("SC-test").waitFor();
   assert.match(await page.locator(".scBody tbody").innerText(), /590/);
   console.log("Clearing calculator and accepted BOQ transfer passed");
