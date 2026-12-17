@@ -49,11 +49,16 @@ try {
     return readFile(await (await event).path());
   }
   const archive = unzipSync(await download("XLSX"));
-  for (let i = 1; i <= 5; i++) {
+  for (let i = 1; i <= 6; i++) {
     const sheet = strFromU8(archive["xl/worksheets/sheet" + i + ".xml"]);
     assert.match(sheet, /rightToLeft="1"/);
     assert.doesNotMatch(sheet, /<f>/);
     if (i === 1) assert.match(sheet, /<v>15750000<\/v>/);
+    if (i === 6) {
+      assert.match(sheet, /الاستقطاعات/);
+      assert.match(sheet, /r="F3"[^>]*><v>100<\/v>/);
+      assert.match(sheet, /r="H3"[^>]*><v>105<\/v>/);
+    }
   }
   const csv = (await download("CSV")).toString();
   assert.ok(csv.startsWith("\ufeff"));
@@ -64,6 +69,22 @@ try {
   assert.ok(await master.locator("p.paper").isVisible());
   assert.ok((await page.pdf({ preferCSSPageSize: true })).length > 5000);
   await page.emulateMedia({ media: "screen" });
+  const printMode = master.getByLabel("محتوى الطباعة");
+  for (const mode of ["takeoff", "materials", "all"]) {
+    await printMode.selectOption(mode);
+    await page.emulateMedia({ media: "print" });
+    const reports = master.locator(".printReport:visible");
+    assert.equal(await reports.count(), mode === "all" ? 3 : 1);
+    assert.equal(
+      await master.locator(".settlement").isVisible(),
+      mode === "all",
+    );
+    if (mode === "takeoff")
+      assert.match(await reports.innerText(), /الاستقطاعات/);
+    if (mode === "materials")
+      assert.match(await reports.innerText(), /حصر المواد الأولية/);
+    await page.emulateMedia({ media: "screen" });
+  }
   await page.locator(".lang").click();
   await page.setViewportSize({ width: 375, height: 800 });
   assert.equal(await page.locator("html").getAttribute("dir"), "ltr");

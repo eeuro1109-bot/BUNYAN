@@ -13,7 +13,17 @@ import {
 } from "./store.ts";
 import { csv, download, workbook, type Sheet } from "./export.ts";
 import "./style.css";
-const numeric = (s: string | null) => (s === null ? null : Number(s));
+// Excel retains at most 15 significant digits. Preserve longer decimals as text.
+function numeric(s: string | null) {
+  if (s === null) return null;
+  const n = Number(s);
+  return /^-?\d+(?:\.\d+)?$/.test(s) &&
+    Number.isFinite(n) &&
+    new D(n).eq(s) &&
+    new D(s).sd() <= 15
+    ? n
+    : s;
+}
 export default function Boq({
   t,
   constructionRows,
@@ -24,6 +34,7 @@ export default function Boq({
   useSyncExternalStore(boq.subscribe, boq.revision);
   const lang = t("ar", "en") as "ar" | "en",
     ar = lang === "ar";
+  const [printMode, setPrintMode] = useState("boq");
   const [engineering, showEngineering] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [chapter, setChapter] = useState("");
@@ -136,6 +147,95 @@ export default function Boq({
       subtotal(g.items) ?? money(null),
     ],
   ]);
+  const takeoffTitle = t("جدول حصر الكميات", "Quantity takeoff");
+  const materialsTitle = t("حصر المواد الأولية", "Material takeoff");
+  const takeoffHeads = [
+    heads[0]!,
+    heads[1]!,
+    heads[2]!,
+    t("الإجمالي", "Gross"),
+    t("الاستقطاعات", "Deductions"),
+    heads[3]!,
+    heads[4]!,
+    heads[5]!,
+    heads[6]!,
+    t("المنفذ", "Actual"),
+  ];
+  const takeoffRows = active.flatMap((g) => [
+    [
+      g.category.code,
+      g.category.name[lang],
+      ...Array<string>(takeoffHeads.length - 2).fill(""),
+    ],
+    ...g.items.map((x) => [
+      x.number,
+      [desc(x), x.specification].filter(Boolean).join(" — "),
+      symbol(x.unit),
+      x.gross,
+      x.deductions,
+      x.net,
+      x.waste,
+      x.supply,
+      x.payment,
+      x.actual ?? "—",
+    ]),
+  ]);
+  const materialRows = mats.map((m) => [
+    m.name,
+    m.spec,
+    symbol(m.unit),
+    m.net.toFixed(),
+    m.supply.toFixed(),
+  ]);
+  const missing = all
+    .filter((x) => !x.materials.length)
+    .map((x) => x.number)
+    .join(", ");
+  const reportInfo = (
+    <p>
+      {t("المشروع", "Project")} {meta.project || "—"}　{t("الجهة", "Client")}{" "}
+      {meta.client || "—"}　{t("التقرير", "Report")} {meta.report || "—"}　
+      {meta.date}
+    </p>
+  );
+  function printTable(
+    title: string,
+    labels: string[],
+    rows: string[][],
+    materials = false,
+  ) {
+    return (
+      <section className="printReport appendix">
+        <h2>{title}</h2>
+        {reportInfo}
+        <table>
+          <thead>
+            <tr>
+              {labels.map((h) => (
+                <th key={h}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => (
+              <tr key={i} className={row[2] ? "" : "subtotal"}>
+                {row.map((v, j) => (
+                  <td key={j}>{j >= 3 ? <bdi>{money(v)}</bdi> : v}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!rows.length && <p>{t("لا توجد بيانات", "No data")}</p>}
+        {materials && missing && (
+          <p>
+            {t("فقرات دون تفاصيل مواد", "Items without material details")} ·{" "}
+            {missing}
+          </p>
+        )}
+      </section>
+    );
+  }
   function openAdd(category: string) {
     dialog.current?.querySelector("form")?.reset();
     setChapter(category);
@@ -149,14 +249,7 @@ export default function Boq({
         rows: [
           mainHeads,
           ...reportRows.map((row) =>
-            row.map((value, i) =>
-              excel &&
-              i >= 3 &&
-              /^\d+(?:\.\d+)?$/.test(value) &&
-              value.replace(/\D/g, "").length <= 15
-                ? Number(value)
-                : value,
-            ),
+            row.map((v, i) => (excel && i >= 3 ? numeric(v) : v)),
           ),
           ...financial.map(([label, v]) => [
             "",
@@ -184,13 +277,9 @@ export default function Boq({
         name: t("حصر المواد الأولية", "Materials"),
         rows: [
           matHeads,
-          ...mats.map((m) => [
-            m.name,
-            m.spec,
-            symbol(m.unit),
-            m.net.toNumber(),
-            m.supply.toNumber(),
-          ]),
+          ...materialRows.map((row) =>
+            row.map((v, i) => (i >= 3 ? numeric(v) : v)),
+          ),
         ],
       },
       {
@@ -203,37 +292,25 @@ export default function Boq({
             heads[4]!,
             heads[5]!,
             t("الإجمالي", "Gross"),
-            "Deductions",
-            "Actual",
-            "Formula",
-            "Inputs",
-            "Snapshot",
+            t("الاستقطاعات", "Deductions"),
+            t("المنفذ", "Actual"),
+            t("المعادلة", "Formula"),
+            t("المدخلات", "Inputs"),
+            t("نسخة النتائج", "Snapshot"),
           ],
-          ...all.flatMap((x) =>
-            Array.from(
-              {
-                length: Math.max(
-                  1,
-                  Math.ceil(
-                    Math.max(x.inputs.length, x.snapshot.length) / 30000,
-                  ),
-                ),
-              },
-              (_, i) => [
-                x.number,
-                x.calculatorId + " " + x.recordId,
-                +x.net,
-                +x.waste,
-                +x.supply,
-                +x.gross,
-                +x.deductions,
-                numeric(x.actual),
-                x.formula,
-                x.inputs.slice(i * 30000, i * 30000 + 30000),
-                x.snapshot.slice(i * 30000, i * 30000 + 30000),
-              ],
-            ),
-          ),
+          ...all.map((x) => [
+            x.number,
+            x.calculatorId + " " + x.recordId,
+            numeric(x.net),
+            numeric(x.waste),
+            numeric(x.supply),
+            numeric(x.gross),
+            numeric(x.deductions),
+            numeric(x.actual),
+            x.formula,
+            x.inputs,
+            x.snapshot,
+          ]),
         ],
       },
       {
@@ -242,11 +319,11 @@ export default function Boq({
           [
             "#",
             t("المرجع", "Reference"),
-            "Status",
-            "Spec",
-            "Method",
-            "Reason",
-            "Evidence",
+            t("حالة التحقق", "Status"),
+            t("المواصفة", "Spec"),
+            t("طريقة القياس", "Method"),
+            t("سبب التعديل", "Reason"),
+            t("السند", "Evidence"),
           ],
           ...all.map((x) => [
             x.number,
@@ -257,6 +334,15 @@ export default function Boq({
             x.reason,
             x.evidence,
           ]),
+        ],
+      },
+      {
+        name: takeoffTitle,
+        rows: [
+          takeoffHeads,
+          ...takeoffRows.map((row) =>
+            row.map((v, i) => (i >= 3 ? numeric(v) : v)),
+          ),
         ],
       },
     ];
@@ -440,11 +526,23 @@ export default function Boq({
     );
   }
   return (
-    <div className="master">
+    <div className="master" data-print={printMode}>
       <header className="btools btitle screen">
         <h2>{t("جدول الكميات", "Bill of quantities")}</h2>{" "}
         <button onClick={() => exportFile(true)}>XLSX</button>
         <button onClick={() => exportFile(false)}>CSV</button>
+        <select
+          aria-label={t("محتوى الطباعة", "Print content")}
+          value={printMode}
+          onChange={(e) => setPrintMode(e.target.value)}
+        >
+          <option value="boq">{t("جدول الكميات المسعّر", "Priced BOQ")}</option>
+          <option value="takeoff">{takeoffTitle}</option>
+          <option value="materials">{materialsTitle}</option>
+          <option value="all">
+            {t("طباعة جميع الجداول", "All schedules")}
+          </option>
+        </select>
         <button onClick={() => window.print()}>
           {t("طباعة", "Print")} / PDF
         </button>
@@ -884,13 +982,9 @@ export default function Boq({
           })}
         </table>
       </div>
-      <div className="printReport">
+      <div className="printReport priced">
         <h2>{t("جدول الكميات", "Bill of quantities")} · IQD</h2>
-        <p>
-          {t("المشروع", "Project")} {meta.project || "—"}　
-          {t("الجهة", "Client")} {meta.client || "—"}　{t("التقرير", "Report")}{" "}
-          {meta.report || "—"}　{meta.date}
-        </p>
+        {reportInfo}
         <table>
           <thead>
             <tr>
@@ -923,17 +1017,17 @@ export default function Boq({
           </div>
         ))}
       </div>
+      {(printMode === "takeoff" || printMode === "all") &&
+        printTable(takeoffTitle, takeoffHeads, takeoffRows)}
+      {(printMode === "materials" || printMode === "all") &&
+        printTable(materialsTitle, matHeads, materialRows, true)}
       <details className="screen card">
         <summary>
           {t("حصر المواد", "Material takeoff")} ({mats.length})
         </summary>
         {materialTable(mats)}
         <p>
-          {t("دون تفاصيل مواد", "Missing materials")} ·{" "}
-          {all
-            .filter((x) => !x.materials.length)
-            .map((x) => x.number)
-            .join(", ") || "—"}
+          {t("دون تفاصيل مواد", "Missing materials")} · {missing || "—"}
         </p>
         {groups
           .filter((g) => g.items.length)

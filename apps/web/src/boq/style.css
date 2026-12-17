@@ -376,3 +376,22 @@
 .master .printReport td {
   white-space: pre-wrap;
 }
+@media print {
+  .master:is([data-print="takeoff"], [data-print="materials"])
+    :is(.priced, .settlement) {
+    display: none;
+  }
+  .master[data-print="all"] .appendix {
+    break-before: page;
+  }
+  .master .appendix table :is(td, th):nth-child(2) {
+    width: 25%;
+  }
+  .master .appendix p {
+    max-height: none;
+    overflow: visible;
+  }
+  .master .appendix tr.subtotal {
+    break-after: avoid;
+  }
+}
