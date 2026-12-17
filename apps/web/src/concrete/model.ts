@@ -76,6 +76,7 @@ function read(f: Fields, key: string) {
   if (!raw?.trim()) throw Error("missing");
   const x = Number(raw);
   if (
+    !/^(?:\d+\.?\d*|\.\d+)$/.test(raw.trim()) ||
     !Number.isFinite(x) ||
     x < 0 ||
     (!x &&
@@ -126,7 +127,7 @@ export function calculate(draft: Draft, id: string) {
     count: a.count!,
     variant: f.variant,
     openings,
-    contractClause,
+    ...(contractClause ? { contractClause } : {}),
     billing: f.billing,
     diameterMm: Number(f.diameterMm),
     mixRatio: ratio,

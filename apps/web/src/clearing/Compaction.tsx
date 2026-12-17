@@ -1,3 +1,4 @@
+import { Estimate } from "./Estimate.tsx";
 import { useMemo, useState } from "react";
 import { Button, Card } from "@bunyan/ui";
 import {
@@ -679,6 +680,14 @@ export default function Compaction({ t }: { t: T }) {
         </Card>
         <Card className="card scStats">
           <h2>{t("نتائج الدفعة", "Lot results")}</h2>
+          <Estimate
+            t={t}
+            path="compaction"
+            net={selected.length ? volume : g?.states.compacted.volume}
+            inputs={{ p, layers: b.layers }}
+            id={b.line.id}
+            assign={(id) => pay({ line: { ...b.line, id } })}
+          />
           <strong>{status(r?.status, t)}</strong>
           <dl aria-live="polite">
             {stats.map(([label, v, u]) => (

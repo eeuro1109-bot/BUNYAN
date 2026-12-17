@@ -1,3 +1,4 @@
+import { Estimate } from "./Estimate.tsx";
 import { useMemo, useState } from "react";
 import { Card, Layers, Calculator } from "@bunyan/ui";
 import {
@@ -8,7 +9,7 @@ import {
   requireValue,
   type Row,
 } from "@bunyan/clearing";
-import { type T, attempt, useSheet, show } from "./state.ts";
+import { type T, attempt, set, useSheet, show } from "./state.ts";
 import { Zones } from "./Zones.tsx";
 import { Planting, Transport, Waste } from "./Waste.tsx";
 import { Payment, Project } from "./Contract.tsx";
@@ -26,6 +27,12 @@ export default function CalculatorPage({ t }: { t: T }) {
   const a = useMemo(
     () => attempt(() => site(s.zones, s.confirmed), t),
     [s.zones, s.confirmed, t],
+  );
+  const preview = useMemo(
+    () =>
+      a.value ??
+      (!s.confirmed ? attempt(() => site(s.zones, true), t).value : undefined),
+    [a.value, s.confirmed, s.zones, t],
   );
   const w = attempt(() => {
     check(s.debris.filter((r) => r.kind !== "hazard"));
@@ -58,9 +65,9 @@ export default function CalculatorPage({ t }: { t: T }) {
   ];
   const errors = [a.error, w.error, p.error, w.error || h.error];
   const stats = [
-    [t("الإجمالي", "Gross"), show(a.value?.gross), "m²"],
-    [t("الاستقطاعات", "Deductions"), show(a.value?.deduction), "m²"],
-    [t("الصافي", "Net"), show(summary.net), "m²"],
+    [t("الإجمالي", "Gross"), show(preview?.gross), "m²"],
+    [t("الاستقطاعات", "Deductions"), show(preview?.deduction), "m²"],
+    [t("الصافي", "Net"), show(preview?.net), "m²"],
     [t("حجم القياس", "Measured volume"), show(summary.volume), "m³"],
     [t("الحجم المفكك", "Loose volume"), show(w.value?.loose), "m³"],
     [t("الكتلة", "Mass"), show(summary.kg), "kg"],
@@ -168,13 +175,24 @@ export default function CalculatorPage({ t }: { t: T }) {
               {errors[tab]}
             </p>
           )}
-          {tab === 0 && a.value && <p className="scMath">{a.value.trace}</p>}
+          {tab === 0 && preview && <p className="scMath">{preview.trace}</p>}
         </Card>
         <Card className="card scStats">
           <h2>
             <Calculator />
             {t("نتائج الحصر", "Quantities")}
           </h2>
+          <Estimate
+            t={t}
+            path="clearing"
+            area
+            net={preview?.net}
+            gross={preview?.gross}
+            pending={!!preview && !a.value}
+            inputs={s.zones}
+            id={s.line.id}
+            assign={(id) => set({ line: { ...s.line, id } })}
+          />
           <dl aria-live="polite">
             {stats.map(([name, value, unit], i) => (
               <div key={i}>

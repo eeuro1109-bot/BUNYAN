@@ -176,7 +176,10 @@ export function calculateConcreteRow(
   const item = concreteWorks.items.find((d) => d.id === row.itemId);
   if (!item || !item.allowedUnits.some((u) => u === row.unit))
     throw new RangeError("Invalid item or unit");
-  if ("contractClause" in row.inputs && !row.inputs.contractClause.trim())
+  if (
+    item.requiredInputs.some((key) => key === "contractClause") &&
+    (!("contractClause" in row.inputs) || !row.inputs.contractClause?.trim())
+  )
     throw new TypeError("Missing contract clause");
   const n = count(row.inputs.count);
   const waste = row.wastagePercentage ?? item.wastagePercentage ?? 0;

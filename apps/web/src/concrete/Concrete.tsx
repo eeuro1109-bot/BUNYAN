@@ -69,6 +69,11 @@ const labels: Fields = {
   includedInConcrete: "محمّلة على الخرسانة",
   separate: "منفصلة",
 };
+function digits(value: string) {
+  return value
+    .replace(/[٠-٩۰-۹]/g, (c) => String(c.charCodeAt(0) & 15))
+    .replaceAll("٫", ".");
+}
 function numberField(
   key: string,
   values: Fields,
@@ -80,13 +85,12 @@ function numberField(
     <label key={key}>
       {name}
       <input
-        type="number"
+        type="text"
+        inputMode={integer ? "numeric" : "decimal"}
         dir="ltr"
         required
-        min={integer ? 1 : 0}
-        step={integer ? 1 : "any"}
         value={values[key] ?? ""}
-        onChange={(e) => patch({ [key]: e.target.value })}
+        onChange={(e) => patch({ [key]: digits(e.target.value) })}
       />
     </label>
   );
@@ -151,7 +155,11 @@ export default function Concrete({ entries, onAddItem, onRemove }: Props) {
           required={required}
           value={f[k] ?? ""}
           placeholder={placeholder}
-          onChange={(e) => patch({ [k]: e.target.value })}
+          onChange={(e) =>
+            patch({
+              [k]: k === "custom" ? digits(e.target.value) : e.target.value,
+            })
+          }
         />
       </label>
     );
@@ -213,7 +221,11 @@ export default function Concrete({ entries, onAddItem, onRemove }: Props) {
             const id = editing || crypto.randomUUID();
             onAddItem({ ...live, id, row: { ...live.row, rowId: id } });
             reset(start(item));
-            notify(editing ? "تم حفظ التعديلات" : "أُضيف البند إلى ملخص القسم");
+            notify(
+              editing
+                ? "تم حفظ التعديلات"
+                : "أُضيف البند إلى جدول الكميات وملخص القسم",
+            );
           }}
         >
           <small>
@@ -342,6 +354,19 @@ export default function Concrete({ entries, onAddItem, onRemove }: Props) {
               unit={unit}
             />
           )}
+          <small>{notice || error}</small>
+          <button
+            type="button"
+            data-variant="primary"
+            disabled={!live}
+            onClick={() => form.current?.requestSubmit()}
+          >
+            <Plus />
+            {editing ? "حفظ التعديل" : "إضافة إلى جدول الكميات"}
+          </button>
+          {editing && (
+            <button onClick={() => reset(start(item))}>إلغاء التعديل</button>
+          )}
           {concrete && (
             <>
               <h4>المواد مع الهدر</h4>
@@ -369,19 +394,6 @@ export default function Concrete({ entries, onAddItem, onRemove }: Props) {
           {item.id === "steel" && <small>حديد بقطر {f.diameterMm} ملم</small>}
           {live && !live.result.separatelyBillable && (
             <small>القوالب محمّلة على الخرسانة</small>
-          )}
-          <small>{notice || error}</small>
-          <button
-            type="button"
-            data-variant="primary"
-            disabled={!live}
-            onClick={() => form.current?.requestSubmit()}
-          >
-            <Plus />
-            {editing ? "حفظ التعديل" : "إضافة / ترحيل البند"}
-          </button>
-          {editing && (
-            <button onClick={() => reset(start(item))}>إلغاء التعديل</button>
           )}
         </section>
       </div>

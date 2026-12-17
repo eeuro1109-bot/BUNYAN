@@ -1,3 +1,4 @@
+import { Estimate } from "./Estimate.tsx";
 import { RockView, RockFields, MachineFields } from "./Rock.tsx";
 import { useMemo, useState } from "react";
 import { Card, Button } from "@bunyan/ui";
@@ -1095,6 +1096,15 @@ export default function Bulk({ t, rock = false }: { t: T; rock?: boolean }) {
         </Card>
         <Card className="card scStats">
           <h2>{t("نتائج الحصر", "Quantities")}</h2>
+          <Estimate
+            t={t}
+            path={rock ? "rock" : "bulk"}
+            net={rock ? geo?.bank : g?.bank}
+            gross={rock ? undefined : g?.raw}
+            inputs={s}
+            id={s.line.id}
+            assign={(id) => change({ line: { ...s.line, id } })}
+          />
           <dl aria-live="polite">
             {stats.map(([label, value, unit]) => (
               <div key={label}>

@@ -1,3 +1,4 @@
+import { Estimate } from "./Estimate.tsx";
 import { useMemo, useState } from "react";
 import { Button, Card } from "@bunyan/ui";
 import {
@@ -1288,6 +1289,15 @@ export default function Footings({
         </Card>
         <Card className="card scStats">
           <h2>{t("نتائج الحصر", "Quantities")}</h2>
+          <Estimate
+            t={t}
+            path={kind === "isolated" ? "footings" : kind}
+            net={a?.bank}
+            gross={a?.bank.plus(a.overlap)}
+            inputs={s}
+            id={s.line.id}
+            assign={(id) => change({ line: { ...s.line, id } })}
+          />
           <dl aria-live="polite">
             {stats.map(([label, n, unit]) => (
               <div key={label}>

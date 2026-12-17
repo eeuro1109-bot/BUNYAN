@@ -1,3 +1,4 @@
+import { Estimate } from "./Estimate.tsx";
 import { AggregateFields, AggregateSummary, statusLabel } from "./Subbase.tsx";
 import { grading, compliance } from "@bunyan/clearing";
 import {
@@ -1395,6 +1396,23 @@ export default function Backfill({
         </Card>
         <Card className="card scStats">
           <h2>{t("نتائج الردم", "Backfill quantities")}</h2>
+          <Estimate
+            t={t}
+            path={
+              subbase
+                ? "subbase"
+                : imported
+                  ? "imported"
+                  : floor
+                    ? "underfloor"
+                    : "backfill"
+            }
+            net={lots ? sum(lots.map((r) => r.placed)) : g?.net}
+            gross={lots ? undefined : g?.gross}
+            inputs={s}
+            id={s.line.id}
+            assign={(id) => change({ line: { ...s.line, id } })}
+          />
           <dl aria-live="polite">
             {stats.map(([k, v]) => (
               <div key={k}>

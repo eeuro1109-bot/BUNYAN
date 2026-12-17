@@ -152,7 +152,9 @@ test("adapter coverage for earthworks, masonry and concrete", () => {
       pieceM3: "1",
       contactAreaM2: "2",
       billing: "separate",
-      clause: "C",
+      ...(item.requiredInputs.some((k) => k === "contractClause")
+        ? { clause: "C" }
+        : {}),
     });
     s.addBOQItem(construction(concrete.calculate(d, item.id)));
   }

@@ -1,3 +1,4 @@
+import { Estimate } from "./Estimate.tsx";
 import { useMemo, useState } from "react";
 import { Button, Card } from "@bunyan/ui";
 import {
@@ -973,6 +974,18 @@ export default function Site({ t }: { t: T }) {
         </Card>
         <Card className="card scStats">
           <h2>{t("حصيلة التسوية", "Grading quantities")}</h2>
+          {quantities.map(([k]) => (
+            <Estimate
+              t={t}
+              key={k}
+              path="grading"
+              part={k}
+              net={g?.[k]}
+              inputs={s}
+              id={s[k].id}
+              assign={(id) => change({ [k]: { ...s[k], id } })}
+            />
+          ))}
           <dl aria-live="polite">
             {[
               [t("المساحة م²", "Area m²"), f(g?.area)],

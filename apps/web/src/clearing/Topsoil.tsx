@@ -1,3 +1,4 @@
+import { Estimate } from "./Estimate.tsx";
 import { useMemo, useState } from "react";
 import { Button, Card } from "@bunyan/ui";
 import {
@@ -136,6 +137,12 @@ export default function Topsoil({ t }: { t: T }) {
     [zones, s.confirmed, t],
   );
   const a = result.value;
+  const preview = useMemo(
+    () =>
+      a ??
+      (!s.confirmed ? attempt(() => strip(zones, true), t).value : undefined),
+    [a, s.confirmed, zones, t],
+  );
   const balance = attempt(
     () => (a ? soilBalance(a.bank, s.density, s.swell, s.reuse) : undefined),
     t,
@@ -256,11 +263,11 @@ export default function Topsoil({ t }: { t: T }) {
     notify(t("نُقلت الكمية المقبولة إلى BOQ", "Accepted quantity transferred"));
   }
   const stats: [string, Num | null | undefined, string][] = [
-    [t("الإجمالي", "Gross"), a?.gross, "m²"],
-    [t("الاستقطاعات", "Deductions"), a?.deduction, "m²"],
-    [t("المساحة الصافية", "Net area"), a?.net, "m²"],
-    [t("متوسط السماكة", "Mean depth"), a?.average, "m"],
-    [t("الحجم الطبيعي", "Bank volume"), a?.bank, "m³"],
+    [t("الإجمالي", "Gross"), preview?.gross, "m²"],
+    [t("الاستقطاعات", "Deductions"), preview?.deduction, "m²"],
+    [t("المساحة الصافية", "Net area"), preview?.net, "m²"],
+    [t("متوسط السماكة", "Mean depth"), preview?.average, "m"],
+    [t("الحجم الطبيعي", "Bank volume"), preview?.bank, "m³"],
     [t("الحجم المفكك", "Loose volume"), b?.loose, "m³"],
     [t("الكتلة", "Mass"), b?.tons, "t"],
     [t("الكثافة المفككة", "Loose density"), b?.bulk, "kg/m³"],
@@ -746,6 +753,23 @@ export default function Topsoil({ t }: { t: T }) {
         </Card>
         <Card className="card scStats">
           <h2>{t("نتائج الحصر", "Quantities")}</h2>
+          <Estimate
+            t={t}
+            path="topsoil"
+            pending={!!preview && !a}
+            net={
+              s.basis === "area"
+                ? preview?.net
+                : s.basis === "loose"
+                  ? b?.loose
+                  : preview?.bank
+            }
+            area={s.basis === "area"}
+            gross={s.basis === "area" ? preview?.gross : undefined}
+            inputs={s}
+            id={s.line.id}
+            assign={(id) => change({ line: { ...s.line, id } })}
+          />
           <svg
             className="scDrawing"
             viewBox="0 0 260 128"
@@ -772,7 +796,7 @@ export default function Topsoil({ t }: { t: T }) {
               textAnchor="middle"
               direction="ltr"
             >
-              t avg = {f(a?.average)} m
+              t avg = {f(preview?.average)} m
             </text>
             <text
               x="130"
@@ -781,7 +805,7 @@ export default function Topsoil({ t }: { t: T }) {
               textAnchor="middle"
               direction="ltr"
             >
-              A = {f(a?.net)} m²
+              A = {f(preview?.net)} m²
             </text>
           </svg>
           <dl aria-live="polite">
