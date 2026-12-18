@@ -295,3 +295,6 @@ try {
 } finally {
   await browser.close();
 }
+
+// Verify the published reader, archive and report using a fresh browser context.
+await import("./test-drawings.mjs");

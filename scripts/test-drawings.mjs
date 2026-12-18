@@ -9,7 +9,9 @@ try {
     viewport: { width: 1440, height: 900 },
   });
   p.setDefaultTimeout(12000);
-  const root = process.argv[2] || "http://localhost:5173/";
+  const base = new URL(process.argv[2] || "http://localhost:5173/");
+  base.searchParams.set("drawings-check", String(Date.now()));
+  const root = base.href;
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
   await p.setContent(
