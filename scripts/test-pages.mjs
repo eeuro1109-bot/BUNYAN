@@ -53,9 +53,9 @@ try {
     assert(resources.has(kind), kind);
   console.log("Dashboard, JavaScript, CSS and fonts loaded", root.href);
   await page.locator('.quick a[href="#/reports"]').click();
-  await page.locator(".pending").waitFor();
+  await page.locator(".engineeringReport").waitFor();
   await page.reload();
-  await page.locator(".pending a").click();
+  await page.locator(".engineeringReport a[href='#/']").click();
   await page.locator(".welcome").waitFor();
   await page.locator('aside a[href="#/library"]').click();
   const categories = page.locator(".libGrid button");

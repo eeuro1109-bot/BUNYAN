@@ -195,14 +195,18 @@ export function workbook(sheets: Sheet[], rtl: boolean) {
   });
   return zipSync(files);
 }
-export function download(ext: string, data: string | Uint8Array) {
+export function download(
+  ext: string,
+  data: string | Uint8Array,
+  name = "BUNYAN-BOQ",
+) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
     new Blob([typeof data === "string" ? data : new Uint8Array(data)], {
       type: ext === "csv" ? "text/csv;charset=utf-8" : mime + "sheet",
     }),
   );
-  a.download = "BUNYAN-BOQ." + ext;
+  a.download = name + "." + ext;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }

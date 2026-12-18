@@ -45,6 +45,8 @@ const Soil = lazy(() => import("./clearing/Topsoil.tsx"));
 const Clearing = lazy(() => import("./clearing/Calculator.tsx"));
 import { construction } from "./boq/adapters.ts";
 import { boq } from "./boq/store.ts";
+const Drawings = lazy(() => import("./drawings/Drawings.tsx"));
+const Reports = lazy(() => import("./reports/Reports.tsx"));
 const Boq = lazy(() => import("./boq/Boq.tsx"));
 const Library = lazy(() => import("./Library.tsx"));
 const Dashboard = lazy(() => import("./Dashboard.tsx"));
@@ -111,7 +113,14 @@ function Sidebar({
           if (path === "/projects/new" || path.startsWith("/takeoff/"))
             return null;
           const name = t(label[0], label[1]),
-            full = ["/", "/library", "/takeoff", "/boq"].includes(path)
+            full = [
+              "/",
+              "/library",
+              "/takeoff",
+              "/boq",
+              "/drawings",
+              "/reports",
+            ].includes(path)
               ? name
               : name + " · " + pending;
           return (
@@ -296,6 +305,8 @@ function Workspace() {
             "/library",
             "/takeoff",
             "/boq",
+            "/drawings",
+            "/reports",
             "/takeoff/topsoil",
             "/takeoff/footings",
             "/takeoff/strip",
@@ -321,7 +332,11 @@ function Workspace() {
                   </p>
                 }
               >
-                {route.path === "/takeoff/masonry" ? (
+                {route.path === "/drawings" ? (
+                  <Drawings t={t} />
+                ) : route.path === "/reports" ? (
+                  <Reports t={t} />
+                ) : route.path === "/takeoff/masonry" ? (
                   <Masonry
                     entries={masonry}
                     onAddItem={(entry) => {

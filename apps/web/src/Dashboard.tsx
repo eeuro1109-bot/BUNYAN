@@ -144,7 +144,13 @@ export default function Dashboard({ t, ar }: { t: Translate; ar: boolean }) {
                 key={path}
                 href={"#" + path}
                 title={
-                  ["/takeoff", "/boq", "/library"].includes(path)
+                  [
+                    "/takeoff",
+                    "/boq",
+                    "/library",
+                    "/drawings",
+                    "/reports",
+                  ].includes(path)
                     ? undefined
                     : t("قيد التطوير", "In development")
                 }

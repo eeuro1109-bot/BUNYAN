@@ -1,0 +1,203 @@
+.plans,
+.planShell,
+.panelForm,
+.planTools,
+.planGrid,
+.planColumns {
+  display: grid;
+  gap: var(--s4);
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  min-width: 0;
+}
+.planShell {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.plans .card {
+  padding: var(--s4);
+  min-width: 0;
+}
+.plans h2,
+.plans h3 {
+  font-size: var(--lg);
+  margin: 0 0 var(--s2);
+}
+.planEmpty {
+  background: var(--soft);
+  min-height: 14rem;
+  display: grid;
+  align-content: center;
+  text-align: center;
+}
+.planBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.plans label {
+  display: grid;
+  gap: var(--s1);
+  font-size: var(--sm);
+  min-width: 0;
+}
+.plans :is(input:not([type="checkbox"]), select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--height);
+  padding: var(--s2);
+  background: var(--surface);
+  border: 1px solid var(--control);
+  color: var(--text);
+  border-radius: var(--radius);
+}
+.plans button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  height: auto;
+}
+.plans :is(p, small) {
+  font-size: var(--sm);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.plans [role="alert"] {
+  color: var(--warning);
+}
+.planColumns {
+  grid-template-columns: minmax(0, 1.7fr) minmax(20rem, 1fr);
+}
+.planGrid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--s2);
+  margin-block: var(--s2);
+}
+.planTools,
+.planViewport {
+  height: 65vh;
+  overflow: auto;
+}
+.planViewport {
+  background: var(--navy);
+  border-radius: var(--panel);
+}
+.planViewport > div {
+  position: relative;
+  background: white;
+}
+.planViewport canvas {
+  width: 100%;
+  display: block;
+  cursor: crosshair;
+}
+.planPin,
+.planMarker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+.planPin {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  border: 3px solid var(--accent);
+  outline: 2px solid white;
+  pointer-events: none;
+}
+.plans .planMarker {
+  border-radius: 50%;
+  min-height: 1.6rem;
+  min-width: 1.6rem;
+  padding: 0;
+  background: var(--navy);
+  color: var(--paper);
+  border: 2px solid var(--cyan);
+}
+.planScroll {
+  overflow: auto;
+  max-height: 65vh;
+  margin-block: var(--s3);
+}
+.plans table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--sm);
+  font-variant-numeric: tabular-nums;
+}
+.plans :is(td, th) {
+  text-align: start;
+  padding: var(--s2);
+  border: var(--border);
+  min-width: 5rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.plans th {
+  position: sticky;
+  top: 0;
+  background: var(--navy);
+  color: var(--paper);
+}
+.plans tbody tr:nth-child(even) {
+  background: var(--canvas);
+}
+.plans summary {
+  cursor: pointer;
+}
+@media (max-width: 960px) {
+  .planColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .planViewport {
+    height: 43vh;
+  }
+  .planTools {
+    height: auto;
+    max-height: 65vh;
+  }
+}
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+    @bottom-center {
+      content: counter(page) " / " counter(pages);
+    }
+  }
+  body:has(.engineeringReport) :is(aside, .bar, .skip, .noPrint) {
+    display: none !important;
+  }
+  body:has(.engineeringReport)
+    :is(.engineeringReport, .planScroll, .card, main, .workspace, .desk) {
+    display: block !important;
+    overflow: visible !important;
+    max-height: none;
+    height: auto;
+    padding: 0;
+    margin: 0;
+    box-shadow: none;
+    border: 0;
+    color: black;
+    background: white;
+  }
+  .engineeringReport :is(th, td) {
+    min-width: 0;
+    font-size: 9pt;
+    position: static;
+    color: black;
+    background: white;
+    border: 1px solid #777;
+  }
+  .engineeringReport h2 {
+    break-after: avoid;
+    margin-top: 1rem;
+  }
+  .engineeringReport tr {
+    break-inside: avoid;
+  }
+  .engineeringReport table {
+    table-layout: fixed;
+  }
+}
