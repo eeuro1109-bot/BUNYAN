@@ -1,72 +1,270 @@
 import { validate, type Analysis } from "./schema.ts";
+import { boq } from "../boq/store.ts";
+const project = boq.projectId,
+  scope = "bunyan.analysis:" + encodeURIComponent(project) + ":";
+export const activeKey = scope + "active";
+export const notesKey = (id: string) => scope + "notes:" + id;
+export const signalKey = scope + "revision";
+export type Session = {
+  id: string;
+  project: string;
+  created: string;
+  name: string;
+};
 export type RecordSet = {
   data: Analysis;
   pages: number;
   version: number;
   at: string;
   event: string;
+  session: string;
+  project: string;
+  hash: string;
+  edition: number;
+};
+type Removal = {
+  id: string;
+  files: string[];
+  session: string;
+  remove: boolean;
+  project: string;
+  clear: boolean;
 };
 function db() {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open("bunyan.drawings.v1", 1);
+    const req = indexedDB.open("bunyan.drawings.v1", 2);
     req.onupgradeneeded = () => {
-      for (const store of ["files", "latest", "versions"])
-        req.result.createObjectStore(store);
+      for (const store of [
+        "files",
+        "latest",
+        "versions",
+        "sessions",
+        "pending",
+      ])
+        if (!req.result.objectStoreNames.contains(store))
+          req.result.createObjectStore(store);
+      // Pre-session archives remain accessible without silently merging unrelated files.
+      const c = req.transaction!.objectStore("latest").openCursor();
+      c.onsuccess = () => {
+        const cursor = c.result;
+        if (!cursor) return;
+        const row = cursor.value,
+          id = row.data.drawing.id;
+        req
+          .transaction!.objectStore("sessions")
+          .put(
+            {
+              id,
+              project: "workspace",
+              created: row.at,
+              name: row.data.drawing.file_name,
+            },
+            id,
+          );
+        cursor.continue();
+      };
     };
     req.onerror = () => reject(req.error);
     req.onsuccess = () => resolve(req.result);
   });
 }
+async function write(stores: string[], fn: (tx: IDBTransaction) => void) {
+  const conn = await db();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = conn.transaction(stores, "readwrite");
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? Error("Stale archive"));
+      try {
+        fn(tx);
+      } catch (err) {
+        tx.abort();
+        reject(err);
+      }
+    });
+  } finally {
+    conn.close();
+  }
+}
+async function read<T>(store: string, key?: string) {
+  const conn = await db();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const s = conn.transaction(store).objectStore(store),
+        q = key ? s.get(key) : s.getAll();
+      q.onsuccess = () => resolve(q.result);
+      q.onerror = () => reject(q.error);
+    });
+  } finally {
+    conn.close();
+  }
+}
+const notify = () => localStorage.setItem(signalKey, crypto.randomUUID());
+export const fileFor = (id: string) => read<File>("files", id);
+export async function fingerprint(file: File) {
+  if (!file.size || file.size > 30 * 1024 ** 2) throw Error("30 MB");
+  return Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", await file.arrayBuffer()),
+    ),
+    (x) => x.toString(16).padStart(2, "0"),
+  ).join("");
+}
+export async function sessions() {
+  await reconcile();
+  return (await read<Session[]>("sessions"))
+    .filter((x) => x.project === project)
+    .sort((a, b) => b.created.localeCompare(a.created));
+}
+export async function startSession(name: string) {
+  const s = {
+    id: crypto.randomUUID(),
+    name,
+    project,
+    created: new Date().toISOString(),
+  };
+  await write(["sessions"], (tx) => tx.objectStore("sessions").add(s, s.id));
+  localStorage.setItem(activeKey, s.id);
+  notify();
+  return s;
+}
+export async function records(history = false) {
+  const rows = await read<RecordSet[]>(history ? "versions" : "latest");
+  return rows
+    .filter((r) => (r.project ?? "workspace") === project)
+    .map((r) => {
+      const data = validate(r.data, r.pages),
+        session = r.session ?? data.drawing.id;
+      data.session_id = session;
+      return { ...r, project, session, data, edition: r.edition ?? 1 };
+    })
+    .sort((a, b) => b.at.localeCompare(a.at));
+}
+async function reconcile() {
+  for (const action of await read<Removal[]>("pending")) {
+    if (action.project !== project) continue;
+    boq.detachDrawings(action.files, action.remove, action.session);
+    if (action.clear) localStorage.removeItem(notesKey(action.session));
+    await write(["pending"], (tx) =>
+      tx.objectStore("pending").delete(action.id),
+    );
+  }
+}
+export async function persist(
+  session: string,
+  entry: RecordSet | null,
+  file?: File,
+  drop: RecordSet[] = [],
+  remove = false,
+  clear = false,
+  signal?: AbortSignal,
+) {
+  const files = drop.map((r) => r.data.drawing.id);
+  if (
+    !session ||
+    drop.some((r) => r.session !== session || r.project !== project)
+  )
+    throw Error("Scope");
+  const task: Removal = {
+    id: crypto.randomUUID(),
+    files,
+    session,
+    remove,
+    project,
+    clear,
+  };
+  await write(["latest", "versions", "files", "pending", "sessions"], (tx) => {
+    signal?.throwIfAborted();
+    signal?.addEventListener(
+      "abort",
+      () => {
+        try {
+          tx.abort();
+        } catch {}
+      },
+      { once: true },
+    );
+    const latest = tx.objectStore("latest"),
+      versions = tx.objectStore("versions"),
+      blobs = tx.objectStore("files");
+    const check = tx.objectStore("sessions").get(session);
+    check.onsuccess = () => {
+      if (check.result?.project !== project) {
+        tx.abort();
+        return;
+      }
+      if (
+        clear ||
+        drop.some((x) => x.data.drawing.file_name === check.result.name)
+      )
+        tx.objectStore("sessions").put(
+          { ...check.result, name: entry?.data.drawing.file_name ?? "BUNYAN" },
+          session,
+        );
+    };
+    if (clear) {
+      const list = latest.getAll();
+      list.onsuccess = () => {
+        if (
+          list.result.some(
+            (r) =>
+              (r.session ?? r.data.drawing.id) === session &&
+              !files.includes(r.data.drawing.id),
+          )
+        )
+          tx.abort();
+      };
+    }
+    for (const row of drop) {
+      const id = row.data.drawing.id,
+        prior = latest.get(id);
+      prior.onsuccess = () => {
+        if (prior.result?.version !== row.version) tx.abort();
+      };
+      latest.delete(id);
+      blobs.delete(id);
+      versions.delete(
+        IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]),
+      );
+    }
+    if (clear || files.length) tx.objectStore("pending").add(task, task.id);
+    if (entry) {
+      const id = entry.data.drawing.id;
+      if (file) blobs.add(file, id);
+      else {
+        const previous = latest.get(id);
+        previous.onsuccess = () => {
+          const r = previous.result;
+          if (
+            !r ||
+            r.version !== entry.version - 1 ||
+            (r.session ?? id) !== session
+          )
+            tx.abort();
+        };
+      }
+      latest.put(entry, id);
+      versions.add(entry, [id, entry.version]);
+    }
+  });
+  await reconcile();
+  notify();
+}
 export async function save(
   data: Analysis,
   pages: number,
   event: string,
-  version: number,
-  file?: File,
+  prior: RecordSet,
+  signal?: AbortSignal,
 ) {
   const record = {
+    ...prior,
     data: validate(data, pages),
     pages,
     event,
-    version: version + 1,
+    version: prior.version + 1,
     at: new Date().toISOString(),
   };
-  const conn = await db(),
-    tx = conn.transaction(["files", "latest", "versions"], "readwrite"),
-    id = data.drawing.id;
-  return new Promise<RecordSet>((resolve, reject) => {
-    tx.oncomplete = () => {
-      conn.close();
-      resolve(record);
-    };
-    tx.onabort = () => {
-      conn.close();
-      reject(tx.error);
-    };
-    if (file) tx.objectStore("files").add(file, id);
-    tx.objectStore("versions").add(record, [id, record.version]);
-    tx.objectStore("latest").put(record, id);
-  });
-}
-async function read<T>(store: string, key?: string) {
-  const conn = await db(),
-    s = conn.transaction(store).objectStore(store);
-  return new Promise<T>((resolve, reject) => {
-    const q = key ? s.get(key) : s.getAll();
-    q.onsuccess = () => {
-      conn.close();
-      resolve(q.result);
-    };
-    q.onerror = () => {
-      conn.close();
-      reject(q.error);
-    };
-  });
-}
-export const fileFor = (id: string) => read<File>("files", id);
-export async function records(history = false) {
-  const rows = await read<RecordSet[]>(history ? "versions" : "latest");
-  return rows
-    .map((r) => ({ ...r, data: validate(r.data, r.pages) }))
-    .sort((a, b) => b.at.localeCompare(a.at));
+  await persist(prior.session, record, undefined, [], false, false, signal);
+  return record;
 }

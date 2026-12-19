@@ -23,6 +23,7 @@ try {
   await p
     .locator("input[type=file]")
     .setInputFiles({ name: "test.pdf", mimeType: "application/pdf", buffer });
+  await button("بدء التحليل").click();
   await button("+ عنصر").first().waitFor();
   await button("+").click();
   await p.getByText("Sheet: A2", { exact: true }).waitFor();
@@ -62,6 +63,7 @@ try {
   await p
     .locator("input[type=file]")
     .setInputFiles({ name: "scan.png", mimeType: "image/png", buffer: img });
+  await button("بدء التحليل").click();
   await p.locator("canvas").waitFor();
   await button("+ عنصر عند المؤشر").click();
   await editor.locator("select").nth(1).selectOption({ index: 1 });

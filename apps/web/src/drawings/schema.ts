@@ -72,6 +72,20 @@ const pageData = z.strictObject({
   table_candidates: z.array(text).max(5000),
 });
 export const analysis = z.strictObject({
+  session_id: text.optional(),
+  sheets: z
+    .array(
+      z.strictObject({
+        id: text,
+        page: z.int().positive(),
+        number: maybe,
+        floor: maybe,
+        revision: maybe,
+        unit: maybe,
+      }),
+    )
+    .max(300)
+    .optional(),
   drawing_evidence: z.array(evidence).max(1000).optional(),
   page_index: z.array(pageData).max(300).optional(),
   schema_version: z.literal("1.0"),

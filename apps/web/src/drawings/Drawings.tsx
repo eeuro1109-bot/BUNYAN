@@ -1,3 +1,14 @@
+import Management, { type Mode, type Request } from "./Management.tsx";
+import {
+  sessions,
+  startSession,
+  activeKey,
+  signalKey,
+  persist,
+  fingerprint,
+  type Session,
+} from "./archive.ts";
+import { analyzeFile, summarize } from "./extraction.ts";
 import { statusText } from "./status.ts";
 import { uncertain } from "./review.ts";
 import { useEffect, useRef, useState } from "react";
@@ -27,11 +38,13 @@ import {
   conflicts,
   calculate,
   transfer,
+  categories,
+  choices,
   checkLinks,
 } from "./bridge.ts";
 import Editor, { label } from "./Editor.tsx";
-import { vision } from "./vision.ts";
-import { D } from "../boq/store.ts";
+import { available } from "./vision.ts";
+import { D, boq } from "../boq/store.ts";
 import "./style.css";
 function download(value: unknown, name: string) {
   const a = document.createElement("a");
@@ -44,6 +57,13 @@ function download(value: unknown, name: string) {
 }
 const center = { x: 0.5, y: 0.5, page: 1 };
 export default function Drawings({ t }: { t: Translate }) {
+  const [session, setSessionId] = useState(""),
+    [sessionsList, setSessions] = useState<Session[]>([]),
+    [request, pending] = useState<Request>(),
+    [running, progress] = useState(0),
+    [provider, status] = useState<boolean | null>(null);
+  const fresh = useRef("");
+  const job = useRef<AbortController | null>(null);
   const [all, list] = useState<RecordSet[]>([]),
     [current, select] = useState<RecordSet>(),
     [reader, open] = useState<Reader>(),
@@ -64,7 +84,10 @@ export default function Drawings({ t }: { t: Translate }) {
   const data = current?.data,
     d = data?.drawing,
     rows = data?.extracted_elements ?? [],
-    docs = all.map((x) => x.data);
+    group = all.filter((x) => x.session === session),
+    docs = group.map((x) => x.data);
+  const divisionList = categories();
+  const lang = t("ar", "en") as "ar" | "en";
   const problem = t(
     "تعذرت العملية. تحقق من الملف والقيم والمعرفات ومساحة التخزين.",
     "Operation failed. Check file, values, identifiers and storage.",
@@ -75,6 +98,7 @@ export default function Drawings({ t }: { t: Translate }) {
     try {
       await fn();
     } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
       const reason = e instanceof Error ? e.message : "";
       warn(
         reason === "OCR"
@@ -106,9 +130,19 @@ export default function Drawings({ t }: { t: Translate }) {
     }
   }
   useEffect(() => {
-    void records()
-      .then(list)
-      .catch(() => warn(problem));
+    void refresh().catch(() => warn(problem));
+    const sync = (ev: StorageEvent) => {
+      if (ev.key === signalKey) {
+        resetView();
+        void refresh().catch(() => warn(problem));
+      }
+    };
+    window.addEventListener("storage", sync);
+    void available().then(status);
+    return () => {
+      window.removeEventListener("storage", sync);
+      job.current?.abort();
+    };
   }, []);
   useEffect(() => () => reader?.close(), [reader]);
   useEffect(() => {
@@ -159,21 +193,119 @@ export default function Drawings({ t }: { t: Translate }) {
     versions([]);
     search("");
   }
-  async function upload(file: File) {
+  function resetView() {
+    job.current?.abort();
+    select(undefined);
+    open(undefined);
+    editor(undefined);
+    show([]);
+    choose([]);
+    versions([]);
+    rendering(false);
+    pending(undefined);
+    wait(false);
+    progress(0);
+  }
+  function switchSession(id: string) {
+    resetView();
+    setSessionId(id);
+    localStorage.setItem(activeKey, id);
+  }
+  async function refresh() {
+    const sessionsList = await sessions(),
+      entries = await records();
+    list(entries);
+    setSessions(sessionsList);
+    const active = localStorage.getItem(activeKey);
+    setSessionId(
+      sessionsList.find((s) => s.id === active)?.id ??
+        sessionsList[0]?.id ??
+        "",
+    );
+  }
+  async function pick(file: File) {
+    const hash = await fingerprint(file);
+    const matches: RecordSet[] = [];
+    for (const row of all) {
+      const stored =
+        row.hash ?? (await fingerprint(await fileFor(row.data.drawing.id)));
+      if (stored === hash) matches.push(row);
+    }
+    const duplicate =
+      matches.find((x) => x.session === session) ??
+      matches.sort((a, b) => b.edition - a.edition)[0];
+    pending({ file, hash, ...(duplicate ? { duplicate } : {}) });
+  }
+  async function apply(mode: Mode, remove: boolean) {
+    const { file, hash, duplicate } = request!;
+    pending(undefined);
+    const drop =
+      mode === "clear"
+        ? group
+        : current && ["replace", "delete"].includes(mode)
+          ? [current]
+          : [];
+    if (!file) {
+      await persist(session, null, undefined, drop, remove, mode === "clear");
+      resetView();
+      await refresh();
+      return;
+    }
     const r = await openFile(file);
+    const token = new AbortController();
+    job.current = token;
     try {
-      const entry = await save(empty(file.name), r.pages, "Upload", 0, file);
-      list([entry, ...all]);
+      let data = empty(file.name);
+      if (file.name.toLowerCase().endsWith(".pdf"))
+        data = await analyzeFile(r, data, token.signal, false, progress);
+      else {
+        await r.render(document.createElement("canvas"), 1);
+        data.sheets = [
+          {
+            id: crypto.randomUUID(),
+            page: 1,
+            number: null,
+            floor: null,
+            revision: null,
+            unit: null,
+          },
+        ];
+      }
+      token.signal.throwIfAborted();
+      const id =
+        mode === "new" &&
+        (!session || fresh.current !== session || group.length)
+          ? (await startSession(file.name)).id
+          : session;
+      data.session_id = id;
+      const entry: RecordSet = {
+        session: id,
+        hash: hash!,
+        edition: Math.max(duplicate?.edition ?? 0, drop[0]?.edition ?? 0) + 1,
+        project: boq.projectId,
+        data: validate(data, r.pages),
+        pages: r.pages,
+        event: mode === "replace" ? "Replace" : "Upload",
+        at: new Date().toISOString(),
+        version: 1,
+      };
+      await persist(id, entry, file, drop, remove, false, token.signal);
+      token.signal.throwIfAborted();
+      await refresh();
+      setSessionId(id);
+      fresh.current = "";
       activate(entry, r);
-    } catch (e) {
+    } catch (error) {
       r.close();
-      throw e;
+      throw error;
+    } finally {
+      progress(0);
     }
   }
-  async function commit(next: Analysis, event: string) {
+  async function commit(next: Analysis, event: string, signal?: AbortSignal) {
     checkLinks(next);
     next = structuredClone(next);
-    for (const e of next.extracted_elements) e.missing_fields = missing(e);
+    summarize(next);
     const drawingEvidence = next.drawing_evidence ?? [];
     for (const k of [
       "sheet_number",
@@ -183,7 +315,7 @@ export default function Drawings({ t }: { t: Translate }) {
       "drawing_type",
       "floor_level",
     ] as const) {
-      if (next.drawing[k] === d?.[k]) continue;
+      if (next.drawing[k] === d?.[k] || signal) continue;
       const from = marks.find((m) => titleBlock([m])[k] === next.drawing[k]);
       drawingEvidence.push({
         ...point,
@@ -227,12 +359,12 @@ export default function Drawings({ t }: { t: Translate }) {
             e.missing_fields.join(", "),
         ),
     ].slice(0, 500);
-    if (marks.length)
+    if (marks.length && !signal)
       next.page_index = [
         ...(next.page_index ?? []).filter((p) => p.page !== page),
         { page, marks, table_candidates: pageIndex(marks) },
       ];
-    const entry = await save(next, current!.pages, event, current!.version);
+    const entry = await save(next, current!.pages, event, current!, signal);
     select(entry);
     list([
       entry,
@@ -285,94 +417,28 @@ export default function Drawings({ t }: { t: Translate }) {
       );
     });
   }
-  async function scan() {
-    if (!reader || !data || !canvas.current?.width) throw Error("PDF");
-    const next = structuredClone(data),
-      index = [];
-    const temp = document.createElement("canvas");
-    for (let n = 1; n <= reader.pages; n++) {
-      const tokens = n === page ? marks : await reader.render(temp, n);
-      index.push({
-        page: n,
-        marks: tokens,
-        table_candidates: pageIndex(tokens),
-      });
-      for (const mark of tokens) {
-        const e = extract(mark);
-        if (
-          e.field_evidence.length < 2 ||
-          !e.tag_or_name ||
-          e.tag_or_name === mark.text ||
-          next.extracted_elements.some((v) =>
-            v.field_evidence.some(
-              (f) => f.page === n && f.x === mark.x && f.y === mark.y,
-            ),
-          )
-        )
-          continue;
-        next.extracted_elements.push(e);
-      }
+  async function scan(visual = false) {
+    if (!reader || !data) throw Error("PDF");
+    const token = new AbortController();
+    job.current = token;
+    try {
+      const next = await analyzeFile(
+        reader,
+        structuredClone(data),
+        token.signal,
+        visual,
+        progress,
+      );
+      token.signal.throwIfAborted();
+      await commit(
+        next,
+        (visual ? "AI" : "PDF") + " · " + reader.pages,
+        token.signal,
+      );
+    } finally {
+      progress(0);
+      if (visual) void available().then(status);
     }
-    next.page_index = index;
-    if (!index.some((v) => v.marks.length)) throw Error("OCR");
-    await commit(next, "PDF · " + reader.pages);
-  }
-  async function analyze() {
-    if (!canvas.current?.width) throw Error();
-    const a = await vision(canvas.current, page);
-    const next = structuredClone(data!);
-    for (const e of a.extracted_elements) {
-      e.element_id = crypto.randomUUID();
-      e.review_status = "pending";
-      e.calculation_status = "pending";
-      e.category_id = e.library_item_id = null;
-      for (const k of [
-        ...fields,
-        "count" as const,
-        "material_spec" as const,
-        "tag_or_name" as const,
-      ]) {
-        if (
-          (k in e.dimensions_m
-            ? e.dimensions_m[k as keyof Element["dimensions_m"]]
-            : e[k as "count"]) != null &&
-          !e.field_evidence.some((f) => f.field === k)
-        )
-          e.field_evidence.push({
-            ...e.source_references[0]!,
-            field: k,
-            method: "unknown",
-            quote: null,
-          });
-      }
-      next.extracted_elements.push(e);
-    }
-    for (const k of [
-      "sheet_number",
-      "drawing_type",
-      "floor_level",
-      "scale",
-      "original_unit",
-      "revision",
-    ] as const)
-      if (
-        !(
-          k === "floor_level" &&
-          rows.some((e) => e.review_status === "approved")
-        ) &&
-        !next.drawing[k] &&
-        a.drawing[k]
-      )
-        Object.assign(next.drawing, { [k]: a.drawing[k] });
-    const report = next.project_report;
-    report.executive_summary ??= a.project_report.executive_summary;
-    for (const k of [
-      "technical_observations",
-      "dimension_conflicts",
-      "missing_data_alerts",
-    ] as const)
-      report[k].push(...a.project_report[k]);
-    await commit(next, "AI · " + page);
   }
   const selected = rows.filter((e) => ids.includes(e.element_id));
   const locate = (p: Position) => ({
@@ -391,7 +457,7 @@ export default function Drawings({ t }: { t: Translate }) {
             onChange={(ev) => {
               const f = ev.target.files?.[0];
               ev.target.value = "";
-              if (f) void run(() => upload(f));
+              if (f) void run(() => pick(f));
             }}
           />
         </label>
@@ -401,7 +467,7 @@ export default function Drawings({ t }: { t: Translate }) {
             disabled={busy}
             value={d?.id ?? ""}
             onChange={(ev) => {
-              const row = all.find(
+              const row = group.find(
                 (r) => r.data.drawing.id === ev.target.value,
               );
               if (row)
@@ -416,14 +482,69 @@ export default function Drawings({ t }: { t: Translate }) {
             <option value="" disabled>
               —
             </option>
-            {all.map((x) => (
+            {group.map((x) => (
               <option key={x.data.drawing.id} value={x.data.drawing.id}>
                 {x.data.drawing.file_name} · {x.data.drawing.revision ?? "—"} ·
-                v{x.version}
+                v{x.edition}.{x.version}
               </option>
             ))}
           </select>
         </label>
+        <label>
+          {t("جلسة التحليل", "Analysis session")}
+          <select
+            value={session}
+            disabled={busy || !sessionsList.length}
+            onChange={(ev) => switchSession(ev.target.value)}
+          >
+            {sessionsList.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} · {new Date(s.created).toLocaleString()}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              const s = await startSession(t("تحليل جديد", "New analysis"));
+              fresh.current = s.id;
+              switchSession(s.id);
+              await refresh();
+            })
+          }
+        >
+          {t("تحليل جديد", "New analysis")}
+        </button>
+        <button
+          disabled={!current || (busy && !running)}
+          onClick={() => {
+            job.current?.abort();
+            pending({});
+          }}
+        >
+          {t("حذف مخطط", "Delete drawing")}
+        </button>
+        <button
+          disabled={!session || (busy && !running)}
+          onClick={() => {
+            job.current?.abort();
+            pending({ clear: true });
+          }}
+        >
+          {t("مسح جميع بيانات التحليل", "Clear all")}
+        </button>
+        {request && (
+          <Management
+            t={t}
+            request={request}
+            current={current}
+            group={group}
+            close={() => pending(undefined)}
+            apply={(mode, remove) => void run(() => apply(mode, remove))}
+          />
+        )}
         <a href="#/reports">
           {t("التقارير الهندسية", "Engineering reports")} ↗
         </a>
@@ -435,6 +556,16 @@ export default function Drawings({ t }: { t: Translate }) {
           )}
         </small>
       </section>
+      {running > 0 && (
+        <div className="planBar">
+          <bdi>
+            {t("الصفحة", "Page")} {running}
+          </bdi>
+          <button onClick={() => job.current?.abort()}>
+            {t("إلغاء التحليل", "Cancel analysis")}
+          </button>
+        </div>
+      )}
       {(busy || loading) && (
         <p role="status">{t("جارٍ المعالجة…", "Processing…")}</p>
       )}
@@ -491,31 +622,44 @@ export default function Drawings({ t }: { t: Translate }) {
               </button>
             )}
             <button
-              disabled={loading}
+              disabled={loading || !provider}
               onClick={() => {
                 if (
                   confirm(
                     t(
-                      "إرسال صورة الصفحة الحالية لخادم التحليل المهيأ؟",
-                      "Send this page image to the configured analysis server?",
+                      "إرسال صور جميع الصفحات لخادم التحليل المهيأ؟",
+                      "Send all page images to the configured analysis server?",
                     ),
                   )
                 )
-                  void run(analyze);
+                  void run(() => scan(true));
               }}
             >
               {t("تحليل بصري", "Vision analysis")}
             </button>
             <small>
-              {t(
-                "يتطلب خادماً مهيأً · ٦ طلبات بالدقيقة",
-                "Configured server required · 6 requests/min",
-              )}
+              {provider === null
+                ? t("فحص المزود…", "Checking provider…")
+                : provider
+                  ? t(
+                      "تحليل بصري متاح · ٦ طلبات بالدقيقة",
+                      "Vision online · 6 requests/min",
+                    )
+                  : t(
+                      "التحليل البصري غير متاح. القراءة المحلية تقتصر على نصوص PDF.",
+                      "Vision unavailable. Local extraction uses PDF text only.",
+                    )}
             </small>
             <button data-variant="primary" onClick={() => editor(blank(point))}>
               + {t("عنصر عند المؤشر", "Element at pin")}
             </button>
           </div>
+          <button onClick={() => void available().then(status)}>
+            {t("تحديث حالة المزود", "Refresh provider status")}
+          </button>
+          {data.project_report.executive_summary && (
+            <p>{data.project_report.executive_summary}</p>
+          )}
           <div className="planColumns">
             <section className="planViewport" dir="ltr">
               <div style={{ width: zoom + "%" }}>
@@ -805,9 +949,33 @@ export default function Drawings({ t }: { t: Translate }) {
                             {e.source_references[0]!.page}
                           </button>
                           <br />
-                          {e.floor_level ?? d.floor_level} · {e.library_item_id}
+                          {e.floor_level ?? d.floor_level} ·{" "}
+                          {
+                            divisionList.find((c) => c.id === e.category_id)
+                              ?.name[lang]
+                          }
+                          {e.category_id && (
+                            <div>
+                              {
+                                choices(e.category_id).find(
+                                  (i) => i.id === e.library_item_id,
+                                )?.[lang]
+                              }
+                            </div>
+                          )}
+                          {e.source_references.slice(1).map((ref, i) => (
+                            <button key={i} onClick={() => jump(ref)}>
+                              ↗ {ref.page}
+                            </button>
+                          ))}
                         </td>
                         <td>
+                          {e.additional_properties.level != null && (
+                            <div>
+                              {label("level", t)}{" "}
+                              {String(e.additional_properties.level)}
+                            </div>
+                          )}
                           {fields
                             .filter((k) => e.dimensions_m[k] != null)
                             .map((k) => (

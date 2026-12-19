@@ -1,17 +1,25 @@
 import { statusText } from "../drawings/status.ts";
 import { referenceStates, units } from "@bunyan/units";
-import { boq, D } from "../boq/store.ts";
+import { boq, D, drawingId, materialTotals } from "../boq/store.ts";
 import type { Cell, Sheet } from "../boq/export.ts";
 import type { Translate } from "../preferences.tsx";
 import type { RecordSet } from "../drawings/archive.ts";
 import { fields } from "../drawings/schema.ts";
-import { calculate, conflicts } from "../drawings/bridge.ts";
+import {
+  calculate,
+  conflicts,
+  choices,
+  categories,
+} from "../drawings/bridge.ts";
 const num = (v: string | null) =>
   v !== null && new D(v).sd() <= 15 && new D(Number(v)).eq(v) ? Number(v) : v;
 export function report(
   t: Translate,
   versions: RecordSet[],
   notes: string,
+  project: boolean,
+  session: string,
+  sessionRecords: RecordSet[],
 ): Sheet[] {
   const latest = new Map<string, RecordSet>();
   for (const v of versions)
@@ -20,15 +28,51 @@ export function report(
   const archive = [...latest.values()],
     docs = archive.map((r) => r.data),
     lang = t("ar", "en") as "ar" | "en";
-  const info = boq.settings,
-    sum = boq.getProjectTotal(),
-    rows = boq.getCategoryTotals().flatMap((g) => g.items);
+  const info = boq.settings;
+  const scope = new Map<string, RecordSet>();
+  for (const r of sessionRecords)
+    if ((scope.get(r.data.drawing.id)?.version ?? 0) < r.version)
+      scope.set(r.data.drawing.id, r);
+  const sessionDocs = [...scope.values()].map((r) => r.data);
+  const rows = boq.getCategoryTotals().flatMap((g) =>
+    g.items
+      .filter((r) => {
+        if (r.calculatorId !== "drawing") return project;
+        if (latest.has(drawingId(r))) return true;
+        try {
+          const link = JSON.parse(r.inputs);
+          return project && link.deleted && link.session === session;
+        } catch {
+          return false;
+        }
+      })
+      .map((r, i) => ({
+        ...r,
+        number: g.category.code + "-" + String(i + 1).padStart(3, "0"),
+      })),
+  );
+  const priced = rows.filter((r) => r.amount !== null);
+  const settled = project && rows.length === boq.getBOQItems().length;
+  const sum = {
+    priced: priced.length,
+    unpriced: rows.length - priced.length,
+    total: settled
+      ? boq.getProjectTotal().total
+      : priced.reduce((s, x) => s.add(x.amount!), new D(0)),
+  };
+  const describe = (category: string | null, id: string | null) => {
+    const option = category && choices(category).find((i) => i.id === id);
+    return option
+      ? option[lang]
+      : (categories().find((c) => c.id === category)?.name[lang] ?? null);
+  };
+
   const elements = docs.flatMap((a) =>
     a.extracted_elements.map((e) => ({
       a,
       e,
       name: a.drawing.sheet_number ?? a.drawing.file_name,
-      issues: conflicts(a, e, docs),
+      issues: conflicts(a, e, sessionDocs),
     })),
   );
   const tag = t("العنصر", "Tag"),
@@ -48,7 +92,28 @@ export function report(
     t("الملخص الهندسي", "Engineering summary"),
     [t("البيان", "Field"), t("القيمة", "Value")],
     [
+      ["BUNYAN | بنيان", t("تقرير هندسي", "Engineering report")],
       [t("المشروع", "Project"), info.project],
+      [
+        t("نطاق التقرير", "Scope"),
+        project
+          ? t("المشروع والجلسة المختارة", "Project and selected session")
+          : t("مخططات محددة", "Selected drawings"),
+      ],
+      [
+        t("المكونات", "Components"),
+        [
+          ...new Set(
+            elements
+              .filter((x) => x.e.review_status !== "rejected")
+              .map(
+                ({ e }) =>
+                  describe(e.category_id, e.library_item_id) ?? e.element_type,
+              )
+              .filter(Boolean),
+          ),
+        ].join(" · "),
+      ],
       [t("الجهة", "Client"), info.client],
       [t("رقم التقرير", "Report ID"), info.report],
       [t("التاريخ", "Date"), info.date],
@@ -68,11 +133,18 @@ export function report(
       [t("المسعّر", "Priced"), sum.priced],
       [t("غير المسعّر", "Unpriced"), sum.unpriced],
       [
-        t("إجمالي المسعّر مع التسويات", "Priced total with adjustments") +
-          " IQD",
+        (settled
+          ? t("إجمالي المسعّر مع التسويات", "Priced total with adjustments")
+          : t(
+              "إجمالي المسعّر ضمن النطاق قبل التسويات",
+              "Scoped priced subtotal",
+            )) + " IQD",
         sum.priced ? num(sum.total.toFixed()) : null,
       ],
-      [t("سند التسويات", "Adjustments reference"), info.contract],
+      [
+        t("سند التسويات", "Adjustments reference"),
+        settled ? info.contract : null,
+      ],
     ],
   );
   add(
@@ -104,6 +176,7 @@ export function report(
     t("الملاحظات الفنية", "Technical observations"),
     [
       sheet,
+      t("النظام الإنشائي المنصوص عليه", "Explicit structural system"),
       t("الملخص الأولي", "Preliminary notes"),
       t("الملاحظات", "Observations"),
       t("النواقص", "Missing"),
@@ -111,10 +184,11 @@ export function report(
     ],
     docs.map(({ drawing: d, project_report: p }) => [
       d.file_name,
+      p.structural_system,
       p.executive_summary,
       p.technical_observations.join("\n"),
       p.missing_data_alerts.join("\n"),
-      p.dimension_conflicts.join("\n"),
+      p.dimension_conflicts.filter((s) => !s.startsWith("↔ ")).join("\n"),
     ]),
   );
   add(
@@ -131,6 +205,7 @@ export function report(
       )
         .split(" ")
         .map((x) => x + " m"),
+      t("المنسوب م", "Level m"),
       spec,
       status,
     ],
@@ -138,9 +213,12 @@ export function report(
       name,
       e.tag_or_name,
       e.floor_level ?? a.drawing.floor_level,
-      e.library_item_id,
+      describe(e.category_id, e.library_item_id) ?? e.element_type,
       e.count,
       ...fields.map((k) => e.dimensions_m[k]),
+      e.additional_properties.level == null
+        ? null
+        : String(e.additional_properties.level),
       e.material_spec,
       statusText(e.review_status, t),
     ]),
@@ -157,18 +235,32 @@ export function report(
       "Y",
       t("الدليل", "Quote"),
     ],
-    elements.flatMap(({ name, e }) =>
-      e.field_evidence.map((f) => [
-        name,
-        e.tag_or_name,
-        f.field,
-        statusText(f.method, t),
-        f.page,
-        f.x,
-        f.y,
-        f.quote,
-      ]),
-    ),
+    [
+      ...docs.flatMap((a) =>
+        (a.drawing_evidence ?? []).map((f) => [
+          a.drawing.file_name,
+          null,
+          f.field,
+          statusText(f.method, t),
+          f.page,
+          f.x,
+          f.y,
+          f.quote,
+        ]),
+      ),
+      ...elements.flatMap(({ name, e }) =>
+        e.field_evidence.map((f) => [
+          name,
+          e.tag_or_name,
+          f.field,
+          statusText(f.method, t),
+          f.page,
+          f.x,
+          f.y,
+          f.quote,
+        ]),
+      ),
+    ],
   );
   add(
     t("متابعة المراجعة", "Review queue"),
@@ -257,15 +349,13 @@ export function report(
   add(
     t("المواد الأولية", "Materials"),
     [t("المادة", "Material"), spec, unit, net, supply],
-    boq
-      .getMaterialTotals()
-      .map((m) => [
-        m.name,
-        m.spec,
-        units[m.unit].symbol[lang],
-        num(m.net.toFixed()),
-        num(m.supply.toFixed()),
-      ]),
+    materialTotals(rows).map((m) => [
+      m.name,
+      m.spec,
+      units[m.unit].symbol[lang],
+      num(m.net.toFixed()),
+      num(m.supply.toFixed()),
+    ]),
   );
   add(
     t("المعادلات والمراجع", "Sources and references"),
@@ -281,7 +371,10 @@ export function report(
     ],
     rows.map((r) => [
       r.number,
-      [r.source, r.calculatorId, r.elementId].join(" · "),
+      r.calculatorId === "drawing"
+        ? (latest.get(drawingId(r))?.data.drawing.file_name ??
+          t("مصدر محذوف", "Source deleted"))
+        : [r.source, r.calculatorId].filter(Boolean).join(" · "),
       r.formula,
       r.method,
       r.specification,
@@ -297,9 +390,61 @@ export function report(
       ...versions.map((r) => [
         r.at,
         r.data.drawing.file_name + " v" + r.version,
-        r.event,
+        r.event.split(" · ")[0]!,
       ]),
-      ...boq.log.map((l) => [l.at, "BOQ", l.event]),
+      ...rows.map((r) => [r.modified, "BOQ · " + r.number, r[lang] || r.ar]),
+    ],
+  );
+  add(
+    t("بيانات اللوحات", "Sheet register"),
+    [
+      t("الملف", "File"),
+      t("الصفحة", "Page"),
+      sheet,
+      t("الطابق", "Floor"),
+      t("الإصدار", "Revision"),
+      unit,
+    ],
+    docs.flatMap((a) =>
+      (a.sheets ?? []).map((s) => [
+        a.drawing.file_name,
+        s.page,
+        s.number,
+        s.floor,
+        s.revision,
+        s.unit,
+      ]),
+    ),
+  );
+  add(
+    t("مواد حصر المخططات", "Drawing takeoff materials"),
+    [sheet, tag, t("المادة", "Material"), spec, unit, net, supply],
+    elements.flatMap(({ a, e, name, issues }): Cell[][] => {
+      if (issues.length || e.review_status !== "approved") return [];
+      try {
+        return (calculate(a, e)?.materials ?? []).map((m) => [
+          name,
+          e.tag_or_name,
+          m.name,
+          [m.grade, m.variant, m.specification].filter(Boolean).join(" · "),
+          units[m.unit].symbol[lang],
+          num(m.netQuantity),
+          m.supplyQuantity ? num(m.supplyQuantity) : null,
+        ]);
+      } catch {
+        return [];
+      }
+    }),
+  );
+  add(
+    t("التوقيعات", "Signatures"),
+    [
+      t("المسؤولية", "Role"),
+      t("الاسم والتوقيع والتاريخ", "Name, signature and date"),
+    ],
+    [
+      [t("إعداد", "Prepared by"), null],
+      [t("مراجعة", "Checked by"), null],
     ],
   );
   return sections;

@@ -2,22 +2,84 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { boq } from "../boq/store.ts";
 import { download, workbook } from "../boq/export.ts";
 import type { Translate } from "../preferences.tsx";
-import { records, type RecordSet } from "../drawings/archive.ts";
+import {
+  records,
+  sessions,
+  activeKey,
+  notesKey,
+  signalKey,
+  type Session,
+  type RecordSet,
+} from "../drawings/archive.ts";
 import { report } from "./engine.ts";
 import "../drawings/style.css";
 export default function Reports({ t }: { t: Translate }) {
   useSyncExternalStore(boq.subscribe, boq.revision);
   const [archive, set] = useState<RecordSet[]>(),
     [error, warn] = useState(false),
-    [notes, edit] = useState(
-      () => localStorage.getItem("bunyan.engineering.notes") ?? "",
-    );
+    [options, setOptions] = useState<Session[]>([]),
+    [session, pick] = useState(""),
+    [selected, include] = useState<string[]>([]),
+    [mode, scope] = useState<"project" | "selection">("project"),
+    [notes, edit] = useState("");
   useEffect(() => {
-    void records(true)
-      .then(set)
-      .catch(() => warn(true));
+    let ticket = 0;
+    async function load() {
+      const n = ++ticket;
+      try {
+        const sessionsList = await sessions(),
+          versions = await records(true);
+        if (n !== ticket) return;
+        setOptions(sessionsList);
+        const active = localStorage.getItem(activeKey);
+        pick(
+          (old) =>
+            sessionsList.find((x) => x.id === (old || active))?.id ??
+            sessionsList[0]?.id ??
+            "",
+        );
+        set(versions);
+      } catch {
+        warn(true);
+      }
+    }
+    const sync = (event: StorageEvent) => {
+      if (event.key === signalKey) void load();
+    };
+    window.addEventListener("storage", sync);
+    void load();
+    return () => {
+      ticket++;
+      window.removeEventListener("storage", sync);
+    };
   }, []);
-  const sheets = archive ? report(t, archive, notes) : [];
+  const files = [
+    ...new Map(
+      archive
+        ?.filter((r) => r.session === session)
+        .map((r) => [r.data.drawing.id, r.data.drawing.file_name]),
+    ).entries(),
+  ];
+  const filtered = archive?.filter(
+    (r) =>
+      r.session === session &&
+      (mode === "project" || selected.includes(r.data.drawing.id)),
+  );
+  const key = notesKey(session);
+  useEffect(() => {
+    edit(localStorage.getItem(key) ?? "");
+  }, [key, archive]);
+  const ready = !!archive && (mode === "project" || !!filtered?.length);
+  const sheets = ready
+    ? report(
+        t,
+        filtered!,
+        mode === "project" ? notes : "",
+        mode === "project",
+        session,
+        archive!.filter((r) => r.session === session),
+      )
+    : [];
   return (
     <div className="plans engineeringReport">
       <div className="card planBar noPrint">
@@ -26,13 +88,13 @@ export default function Reports({ t }: { t: Translate }) {
         <a href="#/boq">{t("جدول الكميات", "BOQ")}</a>
         <button
           data-variant="primary"
-          disabled={!archive}
+          disabled={!ready}
           onClick={() => window.print()}
         >
           {t("طباعة أو حفظ PDF", "Print or save PDF")}
         </button>
         <button
-          disabled={!archive}
+          disabled={!ready}
           onClick={() =>
             download(
               "xlsx",
@@ -44,7 +106,68 @@ export default function Reports({ t }: { t: Translate }) {
           Excel
         </button>
       </div>
-      <details className="card noPrint">
+      <section className="card noPrint">
+        <div className="planBar">
+          <label>
+            {t("جلسة التحليل", "Analysis session")}
+            <select
+              value={session}
+              onChange={(ev) => {
+                pick(ev.target.value);
+                include([]);
+              }}
+            >
+              {options.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name} · {new Date(x.created).toLocaleString()}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t("نطاق التقرير", "Report scope")}
+            <select
+              value={mode}
+              onChange={(ev) => scope(ev.target.value as typeof mode)}
+            >
+              <option value="project">
+                {t(
+                  "المشروع مع الجلسة المختارة",
+                  "Project with selected session",
+                )}
+              </option>
+              <option value="selection">
+                {t("مخططات محددة فقط", "Selected drawings only")}
+              </option>
+            </select>
+          </label>
+          {mode === "selection" &&
+            files.map(([id, name]) => (
+              <label key={id}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(id)}
+                  onChange={(ev) =>
+                    include(
+                      ev.target.checked
+                        ? [...selected, id]
+                        : selected.filter((x) => x !== id),
+                    )
+                  }
+                />
+                {name}
+              </label>
+            ))}
+        </div>
+      </section>
+      <header className="reportTitle">
+        <strong>BUNYAN | بنيان</strong>
+        <span>
+          {t("التقرير الهندسي", "Engineering report")} · {boq.settings.project}{" "}
+          · {boq.settings.report} · {boq.settings.date}
+        </span>
+      </header>
+      <details key={key + notes} className="card noPrint">
         <summary>
           {t("تحرير بيانات التقرير والملخص", "Edit report details and notes")}
         </summary>
@@ -56,7 +179,7 @@ export default function Reports({ t }: { t: Translate }) {
             );
             try {
               boq.configure(meta);
-              localStorage.setItem("bunyan.engineering.notes", String(notes));
+              localStorage.setItem(key, String(notes));
               edit(String(notes));
               warn(false);
             } catch {
@@ -85,6 +208,9 @@ export default function Reports({ t }: { t: Translate }) {
         </p>
       ) : (
         !archive && <p role="status">{t("جارٍ التحميل", "Loading")}</p>
+      )}
+      {!ready && archive && (
+        <p>{t("اختر مخططاً لعرض التقرير", "Choose at least one drawing")}</p>
       )}
       {sheets.map(({ name, rows }) => (
         <section className="card" key={name}>
@@ -117,6 +243,15 @@ export default function Reports({ t }: { t: Translate }) {
           )}
         </section>
       ))}
+      {ready && (
+        <footer className="signatures">
+          <span>{t("إعداد", "Prepared by")} ....................</span>
+          <span>{t("مراجعة", "Checked by")} ....................</span>
+          <span>
+            {t("التوقيع والتاريخ", "Signature and date")} ....................
+          </span>
+        </footer>
+      )}
     </div>
   );
 }

@@ -280,6 +280,7 @@ export function calculate(a: Analysis, e: Element): NewEntry | null {
     specification: e.material_spec ?? "",
     inputs: JSON.stringify({
       drawing: a.drawing,
+      session: a.session_id,
       element: e,
       calculator: result.inputs,
     }),

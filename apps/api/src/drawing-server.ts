@@ -7,10 +7,23 @@ import {
 import { systemPrompt } from "./drawing-prompt.ts";
 import { pathToFileURL } from "node:url";
 export interface AIProvider {
+  available?(): Promise<boolean>;
   extract(image: Buffer, page: number): Promise<unknown>;
 }
 export function localVision(model: string): AIProvider {
   return {
+    async available() {
+      const r = await fetch("http://127.0.0.1:11434/api/show", {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(3500),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model }),
+      });
+      if (!r.ok) return false;
+      const meta = (await r.json()) as { capabilities?: string[] };
+      return meta.capabilities?.includes("vision") === true;
+    },
     async extract(image, page) {
       const res = await fetch("http://127.0.0.1:11434/api/chat", {
         method: "POST",
@@ -60,7 +73,39 @@ export function sanitize(result: unknown, page: number): Analysis {
       )
         delete e.additional_properties[k];
   }
-  a.project_report.structural_system = null;
+  const system = a.project_report.structural_system;
+  if (
+    !system ||
+    !a.drawing_evidence?.some(
+      (f) =>
+        f.page === page &&
+        f.method === "written" &&
+        f.field === "structural_system" &&
+        f.quote?.includes(system),
+    )
+  )
+    a.project_report.structural_system = null;
+  for (const field of [
+    "sheet_number",
+    "revision",
+    "floor_level",
+    "drawing_type",
+    "scale",
+    "original_unit",
+  ] as const) {
+    const value = a.drawing[field];
+    if (
+      value &&
+      !a.drawing_evidence?.some(
+        (f) =>
+          f.page === page &&
+          f.method === "written" &&
+          f.field === field &&
+          f.quote?.includes(value),
+      )
+    )
+      a.drawing[field] = null;
+  }
   return a;
 }
 // Private loopback only. The authenticating reverse proxy must strip incoming
@@ -88,6 +133,15 @@ export function server(origin: string, provider?: AIProvider) {
     )
       return finish(403);
     if (!provider) return finish(503);
+    if (req.headers["x-drawing-status"] === "1") {
+      try {
+        return finish(200, {
+          available: (await provider.available?.()) === true,
+        });
+      } catch {
+        return finish(503);
+      }
+    }
     const page = Number(req.headers["x-sheet-page"]),
       size = Number(req.headers["content-length"]);
     if (

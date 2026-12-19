@@ -187,6 +187,14 @@ const meta = z
       ),
   );
 type Meta = z.infer<typeof meta>;
+export function drawingId(r: BOQEntry): string {
+  if (r.calculatorId !== "drawing") return "";
+  try {
+    return JSON.parse(r.inputs).drawing?.id ?? "";
+  } catch {
+    return "";
+  }
+}
 const history = z.array(z.object({ at: text, event: text }));
 const sourceKey = (x: NewEntry) =>
   x.calculatorId && x.recordId
@@ -405,7 +413,62 @@ export function createBOQ(
       unpriced: rows.filter((x) => x.price === null).length,
     };
   }
+  function refreshStorage() {
+    const raw = storage?.getItem(key);
+    if (!raw || warning) return;
+    const parsed = JSON.parse(raw);
+    if (parsed.version !== 2) return;
+    const list = validate(parsed.rows),
+      metaInfo = meta.parse(parsed.settings),
+      events = history.parse(parsed.log);
+    if (
+      JSON.stringify([list, metaInfo, events]) ===
+      JSON.stringify([rows, settings, log])
+    )
+      return;
+    rows = list;
+    settings = metaInfo;
+    log = events;
+    undoStack.length = 0;
+    revision++;
+    listeners.forEach((fn) => fn());
+  }
+  function detachDrawings(files: string[], remove: boolean, session: string) {
+    refreshStorage();
+    if (warning) throw Error("Storage");
+    const linked = (r: BOQEntry) => files.includes(drawingId(r));
+    if (!rows.some(linked)) return;
+    const next = rows.flatMap((r) => {
+      if (!linked(r)) return [r];
+      if (remove) return [];
+      return [
+        {
+          ...r,
+          modified: now(),
+          source: "deleted-drawing",
+          ar: r.ar + " · مصدر محذوف",
+          en: r.en + " · Deleted source",
+          inputs: JSON.stringify({ deleted: true, session }),
+          snapshot: "",
+        },
+      ];
+    });
+    const event = remove
+      ? "Removed linked drawing items"
+      : "Retained items · source deleted";
+    // Persist before publishing the new snapshot, and scrub old undo frames.
+    const events = [{ at: now(), event }, ...log];
+    storage?.setItem(
+      key,
+      JSON.stringify({ version: 2, rows: next, settings, log: events }),
+    );
+    undoStack.length = 0;
+    commit(next, event, settings, false);
+  }
   return {
+    projectId,
+    refreshStorage,
+    detachDrawings,
     addBOQItem,
     updateMany,
     updateBOQItem,
@@ -462,3 +525,9 @@ export const boq = createBOQ(
         setItem: (k: string, v: string) => localStorage.setItem(k, v),
       } as Storage),
 );
+
+if (typeof window !== "undefined")
+  window.addEventListener("storage", (event) => {
+    if (event.key === "bunyan.boq:" + encodeURIComponent(boq.projectId))
+      boq.refreshStorage();
+  });
