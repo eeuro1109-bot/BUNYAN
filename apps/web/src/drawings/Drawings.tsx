@@ -9,7 +9,7 @@ import {
   type Session,
 } from "./archive.ts";
 import { analyzeFile, summarize } from "./extraction.ts";
-import { statusText } from "./status.ts";
+import { statusText, pageDetails } from "./status.ts";
 import { uncertain } from "./review.ts";
 import { useEffect, useRef, useState } from "react";
 import { units } from "@bunyan/units";
@@ -35,6 +35,7 @@ import {
 import { fileFor, records, save, type RecordSet } from "./archive.ts";
 import {
   missing,
+  calculationMissing,
   conflicts,
   calculate,
   transfer,
@@ -42,7 +43,8 @@ import {
   choices,
   checkLinks,
 } from "./bridge.ts";
-import Editor, { label } from "./Editor.tsx";
+import { label, issueLabel } from "./labels.ts";
+import Editor from "./Editor.tsx";
 import { available } from "./vision.ts";
 import { D, boq } from "../boq/store.ts";
 import "./style.css";
@@ -268,10 +270,16 @@ export default function Drawings({ t }: { t: Translate }) {
             floor: null,
             revision: null,
             unit: null,
+            processing: "image",
           },
         ];
       }
       token.signal.throwIfAborted();
+      if (
+        mode === "replace" &&
+        data.sheets?.every((s) => s.processing === "failed")
+      )
+        throw Error("PDF");
       const id =
         mode === "new" &&
         (!session || fresh.current !== session || group.length)
@@ -406,9 +414,11 @@ export default function Drawings({ t }: { t: Translate }) {
             uncertain(e).length
           )
             throw Error("Review");
-          e.calculation_status = calculate(next, e)
-            ? "calculated"
-            : "awaiting_calculator";
+          e.calculation_status = calculationMissing(e).length
+            ? "awaiting_inputs"
+            : calculate(next, e)
+              ? "calculated"
+              : "awaiting_calculator";
         }
       }
       await commit(
@@ -657,6 +667,37 @@ export default function Drawings({ t }: { t: Translate }) {
           <button onClick={() => void available().then(status)}>
             {t("تحديث حالة المزود", "Refresh provider status")}
           </button>
+          <details open>
+            <summary>
+              {t("نتائج معالجة الصفحات", "Page processing results")}
+            </summary>
+            <div style={{ maxHeight: "14rem", overflow: "auto" }}>
+              {pageDetails(data, t).map((s) => (
+                <div className="planBar" key={s.id}>
+                  <button onClick={() => jump({ ...center, page: s.page })}>
+                    {t("صفحة", "Page")} {s.page}
+                  </button>
+                  <span>
+                    {s.message} · {t("العناصر", "Elements")} {s.elements.length}
+                  </span>
+                  {s.elements.map((e) => (
+                    <button
+                      key={e.element_id}
+                      onClick={() =>
+                        jump(
+                          [...e.source_references, ...e.field_evidence].find(
+                            (f) => f.page === s.page,
+                          )!,
+                        )
+                      }
+                    >
+                      {e.tag_or_name ?? e.element_type ?? "—"} ↗
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </details>
           {data.project_report.executive_summary && (
             <p>{data.project_report.executive_summary}</p>
           )}
@@ -863,7 +904,28 @@ export default function Drawings({ t }: { t: Translate }) {
                         <button
                           onClick={() => {
                             jump(x);
-                            editor(extract(x));
+                            const linked = rows.filter((e) =>
+                              [
+                                ...e.source_references,
+                                ...e.field_evidence,
+                              ].some(
+                                (p) =>
+                                  p.page === x.page &&
+                                  p.x === x.x &&
+                                  p.y === x.y,
+                              ),
+                            );
+                            if (linked.length === 1) {
+                              if (
+                                linked[0]!.calculation_status === "transferred"
+                              )
+                                document
+                                  .getElementById(
+                                    "row-" + linked[0]!.element_id,
+                                  )
+                                  ?.scrollIntoView();
+                              else editor(linked[0]);
+                            } else editor(extract(x));
                           }}
                         >
                           + {t("عنصر", "Element")}
@@ -970,6 +1032,13 @@ export default function Drawings({ t }: { t: Translate }) {
                           ))}
                         </td>
                         <td>
+                          {e.element_type && <div>{e.element_type}</div>}
+                          {e.additional_properties.size != null && (
+                            <div>
+                              {label("size", t)}{" "}
+                              <bdi>{String(e.additional_properties.size)}</bdi>
+                            </div>
+                          )}
                           {e.additional_properties.level != null && (
                             <div>
                               {label("level", t)}{" "}
@@ -995,13 +1064,35 @@ export default function Drawings({ t }: { t: Translate }) {
                           {uncertain(e).length > 0 && (
                             <p role="alert">
                               {t("دليل غير مؤكد", "Unconfirmed evidence")} ·{" "}
-                              {uncertain(e).join(", ")}
+                              {uncertain(e)
+                                .map((k) => label(k, t))
+                                .join(" · ")}
                             </p>
                           )}
-                          {e.missing_fields.length > 0 && (
+                          {!!e.conflicting_fields?.length && (
+                            <p role="alert">
+                              {t("تعارض بين المصادر", "Conflicting sources")} ·{" "}
+                              {e.conflicting_fields
+                                .map((k) => label(k, t))
+                                .join(" · ")}
+                            </p>
+                          )}
+                          {!!calculationMissing(e).length && (
+                            <p>
+                              {t(
+                                "إعدادات لازمة للحساب",
+                                "Calculation settings needed",
+                              )}{" "}
+                              ·{" "}
+                              {calculationMissing(e)
+                                .map((k) => label(k, t))
+                                .join(" · ")}
+                            </p>
+                          )}
+                          {missing(e).length > 0 && (
                             <p>
                               {t("ناقص", "Missing")} ·{" "}
-                              {e.missing_fields
+                              {missing(e)
                                 .map((k) => label(k, t))
                                 .join(", ")}
                             </p>
@@ -1009,7 +1100,7 @@ export default function Drawings({ t }: { t: Translate }) {
                           {issues.map((x, j) => (
                             <p key={j} role="alert">
                               {t("تعارض أو تكرار", "Conflict or duplicate")} ·{" "}
-                              {x}
+                              {issueLabel(x, t)}
                             </p>
                           ))}
                           <details>

@@ -5,6 +5,7 @@ const states: Record<string, string> = {
   rejected: "مرفوض",
   calculated: "محسوب",
   transferred: "مرحّل",
+  awaiting_inputs: "بانتظار إعدادات الحساب",
   awaiting_calculator: "بانتظار حاسبة",
   written: "مكتوب",
   measured: "مقاس",
@@ -14,3 +15,62 @@ const states: Record<string, string> = {
 };
 export const statusText = (s: string, t: Translate) =>
   t(states[s] ?? s, s.replaceAll("_", " "));
+
+import type { Analysis, Element } from "./schema.ts";
+type Sheet = NonNullable<Analysis["sheets"]>[number];
+export function pageDetails(a: Analysis, t: Translate) {
+  const byPage = new Map<number, Set<Element>>();
+  for (const e of a.extracted_elements)
+    for (const p of [...e.source_references, ...e.field_evidence]) {
+      if (!byPage.has(p.page)) byPage.set(p.page, new Set());
+      byPage.get(p.page)!.add(e);
+    }
+  const text = new Map(a.page_index?.map((p) => [p.page, p.marks.length]));
+  return (a.sheets ?? []).map((s) => {
+    const elements = [...(byPage.get(s.page) ?? [])];
+    const mode = (s: Sheet) => {
+      switch (s.processing) {
+        case "vision":
+          return t("تحليل بصري ونصي", "Visual and text analysis");
+        case "image":
+          return t("صورة بانتظار التحليل البصري", "Image awaiting vision");
+        case "failed":
+          return t(
+            "تعذرت قراءة الصفحة. أعد المحاولة",
+            "Page read failed. Retry",
+          );
+        case "fallback":
+          return t("تعذّر التحليل البصري. نصوص فقط", "Vision failed. Text only");
+        case "text":
+          return t("نصوص فقط", "Text only");
+        default:
+          return t("لم تُسجّل طريقة القراءة", "Method not recorded");
+      }
+    };
+    const reason =
+      !elements.length && s.processing !== "failed" && s.processing !== "image"
+        ? !text.get(s.page) && s.processing !== "vision"
+          ? t(
+              "لا نص قابل للاستخراج. يلزم تحليل بصري أو إدخال يدوي",
+              "No selectable text. Vision or manual entry needed",
+            )
+          : t(
+              "لم تتوفر أدلة كافية لربط البيانات بعنصر",
+              "No unambiguous element associations",
+            )
+        : "";
+    const notes = s.unresolved
+      ? t(
+          "بيانات غير مرتبطة أو ناقصة الوحدات",
+          "Unlinked or incomplete measurements",
+        ) +
+        " · " +
+        s.unresolved
+      : "";
+    return {
+      ...s,
+      elements,
+      message: [mode(s), reason, notes].filter(Boolean).join(" — "),
+    };
+  });
+}

@@ -1,4 +1,5 @@
-import { blank, fields, type Position, type Analysis } from "./schema.ts";
+import { observe, orientOpening } from "./observations.ts";
+import { type Position, type Analysis } from "./schema.ts";
 export type Mark = Position & { text: string; kind: string };
 export async function openFile(file: File) {
   if (!file.size || file.size > 30 * 1024 ** 2) throw Error("30 MB");
@@ -56,22 +57,22 @@ export async function openFile(file: File) {
     await task.destroy();
     throw Error("300 pages");
   }
-  return {
-    pages: doc.numPages,
-    close: () => void task.destroy(),
-    async render(canvas: HTMLCanvasElement, page: number) {
-      const sheet = await doc.getPage(page),
-        base = sheet.getViewport({ scale: 1 }),
-        viewport = sheet.getViewport({
-          scale: 2600 / Math.max(base.width, base.height),
-        });
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      await sheet.render({
-        canvas,
-        viewport,
-        annotationMode: pdf.AnnotationMode.DISABLE,
-      }).promise;
+  async function readPage(page: number, canvas?: HTMLCanvasElement) {
+    const sheet = await doc.getPage(page),
+      base = sheet.getViewport({ scale: 1 }),
+      viewport = sheet.getViewport({
+        scale: 2600 / Math.max(base.width, base.height),
+      });
+    try {
+      if (canvas) {
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        await sheet.render({
+          canvas,
+          viewport,
+          annotationMode: pdf.AnnotationMode.ENABLE,
+        }).promise;
+      }
       const marks: Mark[] = [];
       for (const item of (await sheet.getTextContent()).items) {
         if (!("str" in item) || !item.str.trim()) continue;
@@ -79,7 +80,7 @@ export async function openFile(file: File) {
           item.transform[4],
           item.transform[5],
         );
-        if (x! < 0 || y! < 0 || x! > canvas.width || y! > canvas.height)
+        if (x! < 0 || y! < 0 || x! > viewport.width || y! > viewport.height)
           continue;
         const text = item.str.trim().slice(0, 2000);
         const kind = /section|مقطع/i.test(text)
@@ -94,68 +95,37 @@ export async function openFile(file: File) {
                   ? "dimension"
                   : "text";
         marks.push({
-          x: x! / canvas.width,
-          y: y! / canvas.height,
+          x: x! / viewport.width,
+          y: y! / viewport.height,
           page,
           text,
           kind,
         });
         if (marks.length >= 10000) throw Error("10,000");
       }
-      sheet.cleanup();
       return marks;
-    },
+    } finally {
+      sheet.cleanup();
+    }
+  }
+  return {
+    pages: doc.numPages,
+    close: () => void task.destroy(),
+    textPage: (page: number) => readPage(page),
+    render: (canvas: HTMLCanvasElement, page: number) => readPage(page, canvas),
   };
 }
 export type Reader = Awaited<ReturnType<typeof openFile>>;
 export function extract(mark: Mark) {
-  const { page, x, y, text } = mark,
-    p = { page, x, y },
-    e = blank(p);
-  e.extraction_method = "written";
-  e.tag_or_name = text.split(
-    /\s+(?=(?:length|width|height|thickness|depth|diameter|count|طول|عرض|ارتفاع|سمك|عمق|قطر|عدد)\s*[:=])/iu,
-  )[0]!;
-  const names = ["طول", "عرض", "ارتفاع", "سمك", "عمق", "قطر"];
-  const normalized = text
-    .replace(/[٠-٩۰-۹]/g, (c) => String(c.charCodeAt(0) & 15))
-    .replaceAll("٫", ".");
-  for (const [i, key] of [...fields, "count" as const].entries()) {
-    const found = normalized.match(
-      new RegExp(
-        "(?:^|\\s)(" +
-          key +
-          "|" +
-          (names[i] ?? "عدد") +
-          ")\\s*[:=]\\s*(\\d+(?:\\.\\d+)?)\\s*(mm|cm|m|ملم|سم|م)?(?=\\s|$)",
-        "iu",
-      ),
-    );
-    if (!found || !Number(found[2])) continue;
-    const n = Number(found[2]),
-      unit = found[3]?.toLowerCase();
-    if (key === "count") {
-      if (!Number.isInteger(n) || unit) continue;
-      e.count = n;
-    } else if (unit)
-      e.dimensions_m[key] =
-        n / { mm: 1000, ملم: 1000, cm: 100, سم: 100, m: 1, م: 1 }[unit]!;
-    else continue;
-    e.field_evidence.push({ ...p, field: key, method: "written", quote: text });
-  }
-  e.field_evidence.push({
-    ...p,
-    field: "tag_or_name",
-    method: "written",
-    quote: text,
-  });
+  const e = observe(mark);
+  orientOpening(e);
   return e;
 }
 export function titleBlock(marks: Mark[]) {
   const result: Partial<Analysis["drawing"]> = {};
   for (const m of marks) {
     const match = m.text.match(
-      /^(sheet|لوحة|revision|rev|إصدار|floor|طابق|scale|مقياس|unit|وحدة|type|نوع)\s*[:=]\s*(.+)$/i,
+      /^(sheet|لوحة|revision|rev|إصدار|floor|طابق|scale|مقياس|units?|الوحدة|وحدة|type|نوع)\s*[:=]\s*(.+)$/i,
     );
     if (!match) continue;
     const [, key, value] = match;
@@ -164,8 +134,24 @@ export function titleBlock(marks: Mark[]) {
     else if (/floor|طابق/i.test(key!)) result.floor_level = value!;
     else if (/scale|مقياس/i.test(key!)) result.scale = value!;
     else if (/type|نوع/i.test(key!)) result.drawing_type = value!;
-    else if (/^(m|cm|mm|ft|in)$/.test(value!))
-      result.original_unit = value as Analysis["drawing"]["original_unit"];
+    else {
+      const units: Record<
+        string,
+        NonNullable<Analysis["drawing"]["original_unit"]>
+      > = {
+        mm: "mm",
+        cm: "cm",
+        m: "m",
+        ft: "ft",
+        in: "in",
+        مم: "mm",
+        ملم: "mm",
+        سم: "cm",
+        م: "m",
+      };
+      const u = units[value!.trim().toLowerCase()];
+      if (typeof u === "string") result.original_unit = u;
+    }
   }
   return result;
 }

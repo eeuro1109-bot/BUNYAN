@@ -60,16 +60,21 @@ export function uncertain(e: Element) {
   if (e.openings.length) present.push("openings");
   if (e.geometry.coordinates.length || e.geometry.segments.length)
     present.push("geometry");
-  return present.filter(
-    (k) =>
-      !e.field_evidence.some(
-        (x) =>
-          (x.field === k ||
-            x.field === "dimensions_m." + k ||
-            (x.field === "properties" &&
-              Object.hasOwn(e.additional_properties, k))) &&
-          (["written", "manual"].includes(x.method) ||
-            (x.method === "measured" && x.quote)),
+  return [
+    ...new Set([
+      ...(e.conflicting_fields ?? []),
+      ...present.filter(
+        (k) =>
+          !e.field_evidence.some(
+            (x) =>
+              (x.field === k ||
+                x.field === "dimensions_m." + k ||
+                (x.field === "properties" &&
+                  Object.hasOwn(e.additional_properties, k))) &&
+              (["written", "manual"].includes(x.method) ||
+                (x.method === "measured" && x.quote)),
+          ),
       ),
-  );
+    ]),
+  ];
 }

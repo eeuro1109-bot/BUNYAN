@@ -57,10 +57,12 @@ const element = z.strictObject({
   extraction_method: method.nullable(),
   confidence: fraction.nullable(),
   missing_fields: strings,
+  conflicting_fields: strings.optional(),
   review_status: z.enum(["pending", "approved", "rejected"]),
   calculation_status: z.enum([
     "pending",
     "awaiting_calculator",
+    "awaiting_inputs",
     "calculated",
     "transferred",
   ]),
@@ -82,6 +84,10 @@ export const analysis = z.strictObject({
         floor: maybe,
         revision: maybe,
         unit: maybe,
+        processing: z
+          .enum(["text", "vision", "fallback", "failed", "image"])
+          .optional(),
+        unresolved: z.int().nonnegative().optional(),
       }),
     )
     .max(300)

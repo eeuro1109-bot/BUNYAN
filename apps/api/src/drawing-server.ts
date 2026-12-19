@@ -54,20 +54,24 @@ export function localVision(model: string): AIProvider {
 export function sanitize(result: unknown, page: number): Analysis {
   const a = validate(result, page);
   delete a.page_index;
+  delete a.sheets;
+  delete a.session_id;
   for (const e of a.extracted_elements) {
     if (
       [...e.source_references, ...e.field_evidence].some((p) => p.page !== page)
     )
       throw Error("Page");
+    delete e.conflicting_fields;
     e.review_status = "pending";
     e.calculation_status = "pending";
     e.library_item_id = null;
     e.category_id = null;
     for (const f of e.field_evidence)
-      if (f.method !== "written" || !f.quote) f.method = "unknown";
+      if (!f.quote || !["written", "inferred"].includes(f.method))
+        f.method = "unknown";
     for (const k of Object.keys(e.additional_properties))
       if (
-        /price|waste|cost|supply|amount|factor|total|quantity|billing|clause/i.test(
+        /price|waste|cost|supply|amount|factor|total|quantity|billing|clause|threshold|ratio/i.test(
           k,
         )
       )

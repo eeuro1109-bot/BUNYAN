@@ -1,4 +1,5 @@
-import { statusText } from "../drawings/status.ts";
+import { issueLabel, label } from "../drawings/labels.ts";
+import { statusText, pageDetails } from "../drawings/status.ts";
 import { referenceStates, units } from "@bunyan/units";
 import { boq, D, drawingId, materialTotals } from "../boq/store.ts";
 import type { Cell, Sheet } from "../boq/export.ts";
@@ -7,6 +8,8 @@ import type { RecordSet } from "../drawings/archive.ts";
 import { fields } from "../drawings/schema.ts";
 import {
   calculate,
+  missing,
+  calculationMissing,
   conflicts,
   choices,
   categories,
@@ -187,7 +190,7 @@ export function report(
       p.structural_system,
       p.executive_summary,
       p.technical_observations.join("\n"),
-      p.missing_data_alerts.join("\n"),
+      p.missing_data_alerts.filter((v) => !v.startsWith("⊘ ")).join("\n"),
       p.dimension_conflicts.filter((s) => !s.startsWith("↔ ")).join("\n"),
     ]),
   );
@@ -199,6 +202,7 @@ export function report(
       t("الطابق", "Floor"),
       t("البند", "Item"),
       t("العدد", "Count"),
+      t("الأبعاد المكتوبة", "Written size"),
       ...t(
         "طول عرض ارتفاع سمك عمق قطر",
         "Length Width Height Thickness Depth Diameter",
@@ -215,6 +219,9 @@ export function report(
       e.floor_level ?? a.drawing.floor_level,
       describe(e.category_id, e.library_item_id) ?? e.element_type,
       e.count,
+      e.additional_properties.size == null
+        ? null
+        : String(e.additional_properties.size),
       ...fields.map((k) => e.dimensions_m[k]),
       e.additional_properties.level == null
         ? null
@@ -223,12 +230,37 @@ export function report(
       statusText(e.review_status, t),
     ]),
   );
+  const evidenceRows = (
+    name: string,
+    element: string | null,
+    proofs: NonNullable<(typeof docs)[number]["drawing_evidence"]>,
+  ) => {
+    const groups = new Map<
+      string,
+      { proof: (typeof proofs)[number]; fields: Set<string> }
+    >();
+    for (const f of proofs) {
+      const k = JSON.stringify([f.page, f.x, f.y, f.method, f.quote]);
+      if (!groups.has(k)) groups.set(k, { proof: f, fields: new Set() });
+      groups.get(k)!.fields.add(label(f.field, t));
+    }
+    return [...groups.values()].map(({ proof: f, fields }) => [
+      name,
+      element,
+      [...fields].join(t("، ", ", ")),
+      statusText(f.method, t),
+      f.page,
+      Number(f.x.toFixed(3)),
+      Number(f.y.toFixed(3)),
+      f.quote,
+    ]);
+  };
   add(
     t("أدلة الاستخراج", "Evidence"),
     [
       sheet,
       tag,
-      t("الحقل", "Field"),
+      t("الحقول", "Fields"),
       source,
       t("الصفحة", "Page"),
       "X",
@@ -237,28 +269,10 @@ export function report(
     ],
     [
       ...docs.flatMap((a) =>
-        (a.drawing_evidence ?? []).map((f) => [
-          a.drawing.file_name,
-          null,
-          f.field,
-          statusText(f.method, t),
-          f.page,
-          f.x,
-          f.y,
-          f.quote,
-        ]),
+        evidenceRows(a.drawing.file_name, null, a.drawing_evidence ?? []),
       ),
       ...elements.flatMap(({ name, e }) =>
-        e.field_evidence.map((f) => [
-          name,
-          e.tag_or_name,
-          f.field,
-          statusText(f.method, t),
-          f.page,
-          f.x,
-          f.y,
-          f.quote,
-        ]),
+        evidenceRows(name, e.tag_or_name, e.field_evidence),
       ),
     ],
   );
@@ -269,7 +283,8 @@ export function report(
       tag,
       status,
       t("الحساب", "Calculation"),
-      t("نواقص", "Missing"),
+      t("نواقص الرسم", "Missing drawing data"),
+      t("إعدادات الحساب", "Calculator settings"),
       t("تعارض أو تكرار", "Conflicts or duplicates"),
     ],
     elements
@@ -284,8 +299,16 @@ export function report(
         e.tag_or_name,
         statusText(e.review_status, t),
         statusText(e.calculation_status, t),
-        e.missing_fields.join(", "),
-        issues.join("\n"),
+        missing(e)
+          .map((k) => label(k, t))
+          .join(" · "),
+        calculationMissing(e)
+          .map((k) => label(k, t))
+          .join(" · "),
+        [
+          ...(e.conflicting_fields ?? []).map((k) => label(k, t)),
+          ...issues.map((v) => issueLabel(v, t)),
+        ].join("\n"),
       ]),
   );
   add(
@@ -390,7 +413,7 @@ export function report(
       ...versions.map((r) => [
         r.at,
         r.data.drawing.file_name + " v" + r.version,
-        r.event.split(" · ")[0]!,
+        label(r.event.split(" · ")[0]!, t),
       ]),
       ...rows.map((r) => [r.modified, "BOQ · " + r.number, r[lang] || r.ar]),
     ],
@@ -404,15 +427,19 @@ export function report(
       t("الطابق", "Floor"),
       t("الإصدار", "Revision"),
       unit,
+      t("حالة القراءة", "Reading status"),
+      t("العناصر", "Elements"),
     ],
     docs.flatMap((a) =>
-      (a.sheets ?? []).map((s) => [
+      pageDetails(a, t).map((s) => [
         a.drawing.file_name,
         s.page,
         s.number,
         s.floor,
         s.revision,
         s.unit,
+        s.message,
+        s.elements.map((e) => e.tag_or_name ?? e.element_type).join(" · "),
       ]),
     ),
   );

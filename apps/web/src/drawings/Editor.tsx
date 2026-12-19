@@ -1,56 +1,17 @@
 import { useState } from "react";
 import type { Translate } from "../preferences.tsx";
 import { earthKeys } from "./earth.ts";
-import { categories, choices, params, missing } from "./bridge.ts";
+import {
+  categories,
+  choices,
+  params,
+  missing,
+  isGeometry,
+  calculationMissing,
+} from "./bridge.ts";
 import { fields, type Element, type Position } from "./schema.ts";
-const labels: Record<string, string> = {
-  length: "الطول",
-  width: "العرض",
-  height: "الارتفاع",
-  thickness: "السماكة",
-  depth: "العمق",
-  diameter: "القطر",
-  count: "العدد",
-  tag_or_name: "وسم العنصر الفريد",
-  element_type: "نوع العنصر",
-  floor_level: "الطابق",
-  material_spec: "المواصفة",
-  variant: "النوع",
-  ratio: "نسبة الخلط",
-  factor: "معامل الحجم الجاف",
-  waste: "الهدر %",
-  grade: "الصنف",
-  clause: "السند",
-  mortar: "المونة",
-  mortarWaste: "هدر المونة %",
-  unit: "الوحدة",
-  application: "الاستخدام",
-  threshold: "حد الخصم م²",
-  billing: "الدفع",
-  level: "المنسوب م",
-  profile: "شكل الحفر",
-  material: "رمز المادة",
-  occupied: "المشغول م³",
-  direction: "القطع أو الردم",
-  existing: "المنسوب الطبيعي",
-  design: "منسوب التصميم",
-  ground: "منسوب الأرض",
-  rockTop: "أعلى الصخر",
-  rockBottom: "أسفل الصخر",
-  wall: "جدار الأنبوب م",
-  bedding: "الفرشة م",
-  invert: "القاع الداخلي",
-  endInvert: "القاع النهائي",
-  endGround: "الأرض عند النهاية",
-  slopeX: "الميل X %",
-  slopeY: "الميل Y %",
-  leftHV: "يسار H:V",
-  rightHV: "يمين H:V",
-  frontHV: "أمام H:V",
-  backHV: "خلف H:V",
-};
-export const label = (k: string, t: Translate) =>
-  t(labels[k] ?? k, k.replaceAll("_", " "));
+import { label } from "./labels.ts";
+import { statusText } from "./status.ts";
 export default function Editor({
   t,
   initial,
@@ -75,8 +36,24 @@ export default function Editor({
     set({
       ...e,
       ...v,
+      conflicting_fields: (e.conflicting_fields ?? []).filter(
+        (k) =>
+          k !== field &&
+          !(
+            field === "properties" &&
+            Object.hasOwn(e.additional_properties, k) &&
+            !(k in params(e))
+          ),
+      ),
       field_evidence: [
-        ...e.field_evidence.filter((x) => x.field !== field),
+        ...e.field_evidence
+          .filter(
+            (x) =>
+              x.field !== field ||
+              x.method === "written" ||
+              x.method === "inferred",
+          )
+          .slice(-499),
         {
           page: point.page,
           x: point.x,
@@ -245,22 +222,46 @@ export default function Editor({
             />
           </label>
         ))}
-        {Object.entries(options).map(([k, opts]) => {
-          const v = String(e.additional_properties[k] ?? "");
-          const patch = (s: string) =>
-            change(k, {
-              additional_properties: {
-                ...e.additional_properties,
-                [k]: s || null,
-              },
-            });
-          return opts.length ? (
-            select(k, v, [...opts], patch)
-          ) : (
-            <label key={k}>
-              {label(k, t)}
-              <input value={v} onChange={(ev) => patch(ev.target.value)} />
-            </label>
+        {[true, false].map((geometry) => {
+          const entries = Object.entries(options).filter(
+            ([k]) => isGeometry(k) === geometry,
+          );
+          return (
+            entries.length > 0 && (
+              <div key={String(geometry)} style={{ gridColumn: "1 / -1" }}>
+                <h4>
+                  {geometry
+                    ? t("بيانات هندسية إضافية", "Additional geometry")
+                    : t(
+                        "إعدادات الحساب بعد المراجعة",
+                        "Calculation settings after review",
+                      )}
+                </h4>
+                <div className="planGrid">
+                  {entries.map(([k, opts]) => {
+                    const v = String(e.additional_properties[k] ?? "");
+                    const patch = (s: string) =>
+                      change(k, {
+                        additional_properties: {
+                          ...e.additional_properties,
+                          [k]: s || null,
+                        },
+                      });
+                    return opts.length ? (
+                      select(k, v, [...opts], patch)
+                    ) : (
+                      <label key={k}>
+                        {label(k, t)}
+                        <input
+                          value={v}
+                          onChange={(ev) => patch(ev.target.value)}
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )
           );
         })}
       </div>
@@ -282,7 +283,7 @@ export default function Editor({
           ),
         }).map(([k, v]) => (
           <label key={k}>
-            {k}
+            {label(k, t)}
             <textarea
               name={k}
               dir="ltr"
@@ -300,7 +301,7 @@ export default function Editor({
             title={x.quote ?? ""}
             onClick={() => jump(x)}
           >
-            {label(x.field, t)} · {x.method} ↗ {x.page}
+            {label(x.field, t)} · {statusText(x.method, t)} ↗ {x.page}
           </button>
         ))}
       </div>
@@ -308,6 +309,14 @@ export default function Editor({
         <p>
           {t("ينقص", "Missing")} ·{" "}
           {missing(e)
+            .map((k) => label(k, t))
+            .join(" · ")}
+        </p>
+      )}
+      {!!calculationMissing(e).length && (
+        <p>
+          {t("قبل الحساب", "Before calculation")} ·{" "}
+          {calculationMissing(e)
             .map((k) => label(k, t))
             .join(" · ")}
         </p>

@@ -164,6 +164,29 @@ export function missing(e: Element) {
           ["length", "width"].includes(k)))
     )
       keys.push(k);
+  return [...keys, ...missingParams(e).filter(isGeometry)];
+}
+export const isGeometry = (k: string) =>
+  /M[23]?$|HV$|^slope[XY]$/.test(k) ||
+  [
+    "stepCount",
+    "ground",
+    "rockTop",
+    "rockBottom",
+    "existing",
+    "design",
+    "invert",
+    "endGround",
+    "endInvert",
+    "wall",
+    "bedding",
+    "occupied",
+  ].includes(k);
+export const calculationMissing = (e: Element) =>
+  missingParams(e).filter((k) => !isGeometry(k));
+function missingParams(e: Element) {
+  const keys: string[] = [],
+    a = e.additional_properties;
   for (const [k, opts] of Object.entries(params(e)))
     if (!str(a[k]) || (opts.length && !opts.includes(str(a[k])))) keys.push(k);
   return keys;
@@ -172,6 +195,7 @@ export function calculate(a: Analysis, e: Element): NewEntry | null {
   if (
     e.review_status !== "approved" ||
     missing(e).length ||
+    calculationMissing(e).length ||
     uncertain(e).length
   )
     throw Error("Review");
