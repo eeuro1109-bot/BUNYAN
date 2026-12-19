@@ -260,7 +260,13 @@ export function report(
       [...fields].join(t("، ", ", ")),
       [
         statusText(f.method, t),
-        f.origin === "vision" ? f.model : f.origin === "pdf" ? "PDF" : null,
+        f.origin === "vision"
+          ? f.model
+          : f.origin === "pdf"
+            ? "PDF"
+            : f.origin === "ocr"
+              ? "OCR"
+              : null,
         f.region_id,
         f.confidence == null ? null : Math.round(f.confidence * 100) + "%",
       ]

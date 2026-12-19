@@ -288,16 +288,17 @@ export function regionCache(row: RecordSet, signal: AbortSignal) {
     id,
   ];
   return {
-    async get(id: string) {
+    async get<T = Analysis>(id: string, parse?: (data: unknown) => T) {
       if (!row.hash) return;
       try {
         const result = await read<unknown>("regions", key(id));
-        if (result) return validate(result, row.pages);
+        if (result)
+          return parse ? parse(result) : (validate(result, row.pages) as T);
       } catch {
         return;
       }
     },
-    async put(id: string, value: Analysis) {
+    async put(id: string, value: Analysis | import("./schema.ts").OCRWord[]) {
       if (!row.hash) return;
       await write(["latest", "regions"], (tx) => {
         const q = tx.objectStore("latest").get(row.data.drawing.id);

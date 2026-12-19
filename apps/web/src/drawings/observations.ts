@@ -72,7 +72,7 @@ export function assign(e: Element, k: Key, v: string, m: Mark, header?: Mark) {
           ? e.count
           : null;
   const n = v.match(
-    /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(mm|cm|m|ft|in|ملم|مم|سم|م)?$/iu,
+    /^([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:\/\d+)?)\s*(mm|cm|m|ft|in|ملم|مم|سم|م)?$/iu,
   );
   if (k === "count") {
     if (!n || n[2] || !Number.isSafeInteger(+v) || +v < 1 || +v > 1e8) return;
@@ -84,7 +84,9 @@ export function assign(e: Element, k: Key, v: string, m: Mark, header?: Mark) {
         /(?:\(|\[|\s)(mm|cm|m|ft|in|ملم|مم|سم|م)[)\]]?$/iu,
       )?.[1];
     if (!n || !u) return;
-    const value = new D(n[1]!).times(unit[u.toLowerCase()]!).toNumber();
+    const [num, den = "1"] = n[1]!.split("/");
+    if (+den === 0) return;
+    const value = new D(num!).div(den).times(unit[u.toLowerCase()]!).toNumber();
     if (!Number.isFinite(value) || Math.abs(value) > 1e9) return;
     if (k === "level") e.additional_properties.level = value;
     else if (value > 0)
@@ -111,7 +113,7 @@ export function assign(e: Element, k: Key, v: string, m: Mark, header?: Mark) {
   if (header) proof(e, k + "_header", header);
 }
 // A mark can provide a fragment. Only the resolver creates register entries.
-const scalar = "[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)";
+const scalar = "[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:/\\d+)?";
 const suffix = "(?:" + Object.keys(unit).join("|") + ")";
 const quantity = scalar + "\\s*" + suffix + "?";
 const numeric = new RegExp(
@@ -235,7 +237,8 @@ export function orientOpening(e: Element) {
       kind: "dimension",
     });
     const last = e.field_evidence.at(-1);
-    if (last?.field === k) last.method = "inferred";
+    if (last?.field === k)
+      Object.assign(last, { ...source, field: k, method: "inferred" });
   }
 }
 export function observe(m: Mark, units?: Mark) {

@@ -363,7 +363,9 @@ export function resolve(a: Analysis, observations: Element[], marks: Mark[]) {
       if (editable(dest)) combine(dest, e);
       else if (archived.has(e)) a.extracted_elements.push(e);
       else if (
-        e.field_evidence.some((f) => f.origin === "vision") &&
+        e.field_evidence.some(
+          (f) => f.origin === "vision" || f.origin === "ocr",
+        ) &&
         dest.review_status !== "rejected"
       ) {
         const diff = [

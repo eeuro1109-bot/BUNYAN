@@ -1,6 +1,11 @@
+import { checkRaster, tiffSource } from "./ocr/raster.ts";
 import { observe, orientOpening } from "./observations.ts";
 import { type Box, type Position, type Analysis } from "./schema.ts";
-export type Mark = Position & { text: string; kind: string };
+export type Mark = Position & {
+  text: string;
+  kind: string;
+  bounds?: Box | undefined;
+};
 export async function openFile(file: File) {
   if (!file.size || file.size > 30 * 1024 ** 2) throw Error("30 MB");
   const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
@@ -13,25 +18,31 @@ export async function openFile(file: File) {
       ? "png"
       : sig.startsWith("ffd8ff")
         ? "jpeg"
-        : null;
+        : /^(49492a00|4d4d002a)/.test(sig)
+          ? "tiff"
+          : null;
   if (
     !format ||
     (!file.name.toLowerCase().endsWith("." + format) &&
+      !(format === "tiff" && /\.tif$/i.test(file.name)) &&
       !(format === "jpeg" && /\.jpg$/i.test(file.name))) ||
     (file.type &&
       file.type !== (format === "pdf" ? "application/pdf" : "image/" + format))
   )
-    throw Error("PDF / PNG / JPEG");
+    throw Error("PDF / PNG / JPEG / TIFF");
   if (format !== "pdf") {
-    const bitmap = await createImageBitmap(file);
-    if (bitmap.width * bitmap.height > 4e7) {
-      bitmap.close();
+    const tif = format === "tiff" ? await tiffSource(file) : null;
+    if (!tif) await checkRaster(file, format === "png");
+    const single = tif ? null : await createImageBitmap(file);
+    if (single && single.width * single.height > 4e7) {
+      single.close();
       throw Error("40 MP");
     }
     return {
-      pages: 1,
-      async extent() {
-        return { width: bitmap.width, height: bitmap.height, pdf: false };
+      pages: tif?.sizes.length ?? 1,
+      async extent(page: number) {
+        const { width, height } = single ?? tif!.sizes[page - 1]!;
+        return { width, height, pdf: false };
       },
       async crop(
         canvas: HTMLCanvasElement,
@@ -41,9 +52,10 @@ export async function openFile(file: File) {
         signal: AbortSignal,
       ) {
         signal.throwIfAborted();
+        const bitmap = single ?? (await tif!.fetchPage(_page, signal));
         const w = b.w * bitmap.width,
           h = b.h * bitmap.height,
-          scale = Math.min(1, edge / Math.max(w, h));
+          scale = Math.min(2, edge / Math.max(w, h));
         canvas.width = Math.max(1, Math.round(w * scale));
         canvas.height = Math.max(1, Math.round(h * scale));
         const ctx = canvas.getContext("2d")!;
@@ -60,8 +72,12 @@ export async function openFile(file: File) {
           canvas.height,
         );
       },
-      close: () => bitmap.close(),
+      close: () => {
+        single?.close();
+        tif?.close();
+      },
       async render(canvas: HTMLCanvasElement, _page: number) {
+        const bitmap = single ?? (await tif!.fetchPage(_page));
         const s = Math.min(1, 3000 / Math.max(bitmap.width, bitmap.height));
         canvas.width = bitmap.width * s;
         canvas.height = bitmap.height * s;
@@ -124,7 +140,23 @@ export async function openFile(file: File) {
                 : /\d|[٠-٩]/.test(text)
                   ? "dimension"
                   : "text";
+        const matrix = pdf.Util.transform(viewport.transform, item.transform);
+        const width = (item.width * viewport.scale) / viewport.width,
+          height = (item.height * viewport.scale) / viewport.height;
+        const left = x! / viewport.width,
+          top = Math.max(0, y! / viewport.height - height);
+        const bounds =
+          Math.abs(matrix[1]!) < 0.001 &&
+          matrix[0]! > 0 &&
+          width > 0 &&
+          height > 0 &&
+          height < 0.12 &&
+          left + width <= 1 &&
+          top + height <= 1
+            ? { x: left, y: top, w: width, h: height }
+            : undefined;
         marks.push({
+          ...(bounds ? { bounds } : {}),
           x: x! / viewport.width,
           y: y! / viewport.height,
           page,
@@ -177,6 +209,22 @@ export async function openFile(file: File) {
       }
     },
     close: () => void task.destroy(),
+    async hasRaster(page: number) {
+      const sheet = await doc.getPage(page);
+      try {
+        const ops = await sheet.getOperatorList();
+        const images = new Set<number>([
+          pdf.OPS.paintImageXObject,
+          pdf.OPS.paintInlineImageXObject,
+          pdf.OPS.paintImageMaskXObject,
+          pdf.OPS.paintImageXObjectRepeat,
+          pdf.OPS.paintInlineImageXObjectGroup,
+        ]);
+        return ops.fnArray.some((id: number) => images.has(id));
+      } finally {
+        sheet.cleanup();
+      }
+    },
     textPage: (page: number) => readPage(page),
     render: (canvas: HTMLCanvasElement, page: number) => readPage(page, canvas),
   };

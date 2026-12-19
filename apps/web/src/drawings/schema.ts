@@ -52,10 +52,11 @@ export const evidence = position.extend({
   method,
   quote: maybe,
   confidence: fraction.nullable().optional(),
-  origin: z.enum(["vision", "pdf", "manual"]).optional(),
+  origin: z.enum(["vision", "pdf", "ocr", "manual"]).optional(),
   file_id: text.optional(),
   region_id: text.optional(),
   region_box: box.optional(),
+  ocr_line: z.int().nonnegative().optional(),
   model: text.optional(),
 });
 export type Position = z.infer<typeof position>;
@@ -116,9 +117,28 @@ const element = z.strictObject({
 export type Element = z.infer<typeof element>;
 const pageData = z.strictObject({
   page: z.int().min(1).max(300),
-  marks: z.array(position.extend({ text, kind: text })).max(10000),
+  marks: z
+    .array(position.extend({ text, kind: text, bounds: box.optional() }))
+    .max(10000),
   table_candidates: z.array(text).max(5000),
 });
+export const ocrWord = z.strictObject({
+  file_id: text,
+  page: z.int().positive().max(300),
+  region_id: text,
+  origin: z.literal("ocr"),
+  raw: z.string().max(3000).nullable(),
+  normalized: maybe,
+  box,
+  angle: z.number(),
+  direction: z.enum(["rtl", "ltr"]),
+  line: z.int().nonnegative(),
+  confidence: fraction.nullable(),
+  review: z.enum(["pending", "confirmed", "rejected"]),
+  conflict: maybe,
+});
+export type OCRWord = z.infer<typeof ocrWord>;
+export const ocrBatch = z.array(ocrWord).max(15000);
 export const analysis = z.strictObject({
   session_id: text.optional(),
   layout: z.array(layout).max(100).optional(),
@@ -131,6 +151,13 @@ export const analysis = z.strictObject({
         floor: maybe,
         revision: maybe,
         unit: maybe,
+        ocr: z
+          .strictObject({
+            engine: text,
+            words: z.array(ocrWord).max(50000),
+            regions: z.array(region).max(300),
+          })
+          .optional(),
         regions: z.array(region).max(300).optional(),
         paper: text.optional(),
         processing: z
@@ -230,7 +257,14 @@ export function validate(data: unknown, pages: number) {
   if (
     a.layout?.some((l) => !validBox(l.box)) ||
     a.sheets?.some(
-      (s) => s.page > pages || s.regions?.some((r) => !validBox(r.box)),
+      (s) =>
+        s.page > pages ||
+        s.ocr?.words.some(
+          (w) =>
+            w.file_id !== a.drawing.id || w.page !== s.page || !validBox(w.box),
+        ) ||
+        s.ocr?.regions.some((r) => !validBox(r.box)) ||
+        s.regions?.some((r) => !validBox(r.box)),
     )
   )
     throw Error("Region");

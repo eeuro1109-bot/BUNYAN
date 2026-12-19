@@ -47,7 +47,12 @@ function padded(b: Box) {
     h: Math.min(1, b.y + b.h * 1.06) - y,
   };
 }
-function grid(width: number, height: number, layout: Layout[], marks: Mark[]) {
+export function grid(
+  width: number,
+  height: number,
+  layout: Layout[],
+  marks: Mark[],
+) {
   // Each crop is rendered from the source. Adjacent crops share 12% of their span.
   const spans = (pixels: number) => {
     const count = Math.min(

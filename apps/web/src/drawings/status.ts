@@ -29,6 +29,16 @@ export function pageDetails(a: Analysis, t: Translate) {
   return (a.sheets ?? []).map((s) => {
     const elements = [...(byPage.get(s.page) ?? [])];
     const mode = (s: Sheet) => {
+      if (s.ocr?.words.length)
+        return (
+          "OCR · " +
+          (s.processing === "vision"
+            ? t("تحليل بصري ونصوص محلية", "Vision and local text")
+            : t(
+                "قراءة محلية بانتظار مراجعة العناصر",
+                "Local transcription for element review",
+              ))
+        );
       switch (s.processing) {
         case "partial":
           return t(
@@ -54,12 +64,13 @@ export function pageDetails(a: Analysis, t: Translate) {
     };
     const reason =
       !elements.length && s.processing !== "failed" && s.processing !== "image"
-        ? !text.get(s.page) &&
+        ? !s.ocr?.words.length &&
+          !text.get(s.page) &&
           s.processing !== "vision" &&
           s.processing !== "partial"
           ? t(
-              "لا نص قابل للاستخراج. يلزم تحليل بصري أو إدخال يدوي",
-              "No selectable text. Vision or manual entry needed",
+              "لا نص قابل للاستخراج. استخدم OCR أو التحليل البصري أو الإدخال اليدوي",
+              "No selectable text. Use OCR, vision or manual entry",
             )
           : t(
               "لم تتوفر أدلة كافية لربط البيانات بعنصر",

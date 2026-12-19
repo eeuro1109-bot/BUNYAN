@@ -1,3 +1,7 @@
+import OCRPanel from "./ocr/Panel.tsx";
+import { LocalOCR } from "./ocr/provider.ts";
+import { scanOCR, reviewOCR, type Options } from "./ocr/engine.ts";
+import type { Box } from "./schema.ts";
 import Management, { type Mode, type Request } from "./Management.tsx";
 import {
   sessions,
@@ -195,6 +199,10 @@ export default function Drawings({ t }: { t: Translate }) {
     return read;
   }
   const fresh = useRef("");
+  const [ocrStatus, stateOCR] = useState<
+    "idle" | "starting" | "ready" | "failed"
+  >("idle");
+  const [outline, draw] = useState<Box>();
   const job = useRef<AbortController | null>(null);
   const [all, list] = useState<RecordSet[]>([]),
     [current, select] = useState<RecordSet>(),
@@ -235,8 +243,8 @@ export default function Drawings({ t }: { t: Translate }) {
       warn(
         reason === "OCR"
           ? t(
-              "لا توجد نصوص قابلة للاستخراج. استخدم الإدخال اليدوي أو مزود الرؤية.",
-              "No text layer. Use manual entry or vision.",
+              "لا توجد نصوص قابلة للاستخراج. استخدم OCR المحلي أو الإدخال اليدوي أو مزود الرؤية.",
+              "No text layer. Use local OCR, manual entry or vision.",
             )
           : reason === "Review"
             ? t(
@@ -312,6 +320,7 @@ export default function Drawings({ t }: { t: Translate }) {
       target.current?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [point, loading]);
   function jump(p: Position) {
+    draw(undefined);
     focusRegion("");
     go(p.page);
     pin({ page: p.page, x: p.x, y: p.y });
@@ -397,17 +406,15 @@ export default function Drawings({ t }: { t: Translate }) {
         data = await analyzeFile(r, data, token.signal, null, progress);
       else {
         await r.render(document.createElement("canvas"), 1);
-        data.sheets = [
-          {
-            id: crypto.randomUUID(),
-            page: 1,
-            number: null,
-            floor: null,
-            revision: null,
-            unit: null,
-            processing: "image",
-          },
-        ];
+        data.sheets = Array.from({ length: r.pages }, (_, i) => ({
+          id: crypto.randomUUID(),
+          page: i + 1,
+          number: null,
+          floor: null,
+          revision: null,
+          unit: null,
+          processing: "image",
+        }));
       }
       token.signal.throwIfAborted();
       if (
@@ -497,7 +504,8 @@ export default function Drawings({ t }: { t: Translate }) {
       "drawing_type",
       "floor_level",
     ] as const) {
-      if (next.drawing[k] === d?.[k] || signal) continue;
+      if (next.drawing[k] === d?.[k] || signal || event.startsWith("OCR"))
+        continue;
       const from = marks.find((m) => titleBlock([m])[k] === next.drawing[k]);
       drawingEvidence.push({
         ...point,
@@ -657,6 +665,45 @@ export default function Drawings({ t }: { t: Translate }) {
       if (visual) void checkProvider();
     }
   }
+  function startOCR(opt?: Options) {
+    if (!current || !reader) return;
+    void run(async () => {
+      const token = new AbortController(),
+        provider = new LocalOCR();
+      job.current = token;
+      progress(opt?.page ?? 1);
+      stateOCR("starting");
+      try {
+        await provider.start(token.signal);
+        stateOCR("ready");
+        if (!opt) return;
+        const next = await scanOCR(
+          current,
+          reader,
+          provider,
+          opt,
+          token.signal,
+          (w) => {
+            progress(w.page);
+            track(w);
+          },
+        );
+        token.signal.throwIfAborted();
+        await commit(
+          validate(next, current.pages),
+          "OCR · " + (opt.page ?? reader.pages),
+          token.signal,
+        );
+      } catch (err) {
+        stateOCR(token.signal.aborted ? "idle" : "failed");
+        throw err;
+      } finally {
+        provider.close();
+        progress(0);
+        track(undefined);
+      }
+    });
+  }
   const currentSheet = data?.sheets?.find((s) => s.page === page);
   const regions = currentSheet?.regions ?? [],
     activeRegion = regions.find((r) => r.id === highlight);
@@ -672,7 +719,7 @@ export default function Drawings({ t }: { t: Translate }) {
           {t("فتح مخطط محلي", "Open local drawing")}
           <input
             type="file"
-            accept=".pdf,.png,.jpeg,.jpg"
+            accept=".pdf,.png,.jpeg,.jpg,.tiff,.tif"
             disabled={busy}
             onChange={(ev) => {
               const f = ev.target.files?.[0];
@@ -769,7 +816,7 @@ export default function Drawings({ t }: { t: Translate }) {
           {t("التقارير الهندسية", "Engineering reports")} ↗
         </a>
         <small>
-          PDF · PNG · JPEG · 30 MB · 300{" "}
+          PDF · PNG · JPEG · TIFF · 30 MB · 300{" "}
           {t(
             "صفحة. لا يتوفر قارئ DWG أو DXF.",
             "pages. DWG and DXF readers unavailable.",
@@ -1062,6 +1109,46 @@ export default function Drawings({ t }: { t: Translate }) {
               </>
             )}
           </div>
+          {current && (
+            <OCRPanel
+              key={[d.id, current.version, page].join("/")}
+              t={t}
+              data={data}
+              page={page}
+              point={point}
+              area={activeRegion?.box}
+              status={
+                {
+                  idle: t("لم يُفحص", "Not checked"),
+                  starting: t("جارٍ تحميل المحرك", "Loading engine"),
+                  ready: t(
+                    "نجح تحميل المحرك واللغتين",
+                    "Engine and both languages loaded",
+                  ),
+                  failed: t(
+                    "تعذّر التحميل أو المعالجة",
+                    "Load or processing failed",
+                  ),
+                }[ocrStatus]
+              }
+              start={startOCR}
+              locate={(b) => {
+                jump({ page, x: b.x + b.w / 2, y: b.y + b.h / 2 });
+                draw(b);
+              }}
+              save={(changes) =>
+                void run(async () => {
+                  await commit(
+                    validate(
+                      reviewOCR(structuredClone(data), page, changes),
+                      current.pages,
+                    ),
+                    "OCR review · " + page,
+                  );
+                })
+              }
+            />
+          )}
           <details open>
             <summary>
               {t("نتائج معالجة الصفحات", "Page processing results")}
@@ -1075,6 +1162,7 @@ export default function Drawings({ t }: { t: Translate }) {
                   <span>
                     {s.message} · {t("العناصر", "Elements")} {s.elements.length}
                   </span>
+                  {s.ocr && <small>OCR · {s.ocr.words.length}</small>}
                   {s.regions && (
                     <small>
                       {t("المناطق المكتملة", "Completed regions")}{" "}
@@ -1115,6 +1203,7 @@ export default function Drawings({ t }: { t: Translate }) {
                   style={{ visibility: loading ? "hidden" : "visible" }}
                   onClick={(ev) => {
                     const rect = ev.currentTarget.getBoundingClientRect();
+                    draw(undefined);
                     pin({
                       page,
                       x: (ev.clientX - rect.left) / rect.width,
@@ -1132,6 +1221,19 @@ export default function Drawings({ t }: { t: Translate }) {
                       top: activeRegion.box.y * 100 + "%",
                       width: activeRegion.box.w * 100 + "%",
                       height: activeRegion.box.h * 100 + "%",
+                    }}
+                  />
+                )}
+                {outline && (
+                  <span
+                    style={{
+                      pointerEvents: "none",
+                      position: "absolute",
+                      outline: "2px solid var(--warning)",
+                      left: outline.x * 100 + "%",
+                      top: outline.y * 100 + "%",
+                      width: outline.w * 100 + "%",
+                      height: outline.h * 100 + "%",
                     }}
                   />
                 )}
@@ -1314,8 +1416,8 @@ export default function Drawings({ t }: { t: Translate }) {
                   {!loading && !marks.length && (
                     <p>
                       {t(
-                        "لا توجد طبقة نصية. استخدم الإدخال اليدوي أو مزود الرؤية.",
-                        "No text layer. Use manual entry or vision.",
+                        "لا توجد طبقة نصية. استخدم OCR المحلي أو الإدخال اليدوي أو مزود الرؤية.",
+                        "No text layer. Use local OCR, manual entry or vision.",
                       )}
                     </p>
                   )}
@@ -1545,9 +1647,11 @@ export default function Drawings({ t }: { t: Translate }) {
                                 · {x.quote} ↗ {x.page} {x.region_id}{" "}
                                 {x.origin === "vision"
                                   ? x.model
-                                  : x.origin === "pdf"
-                                    ? "PDF"
-                                    : ""}{" "}
+                                  : x.origin === "ocr"
+                                    ? "OCR"
+                                    : x.origin === "pdf"
+                                      ? "PDF"
+                                      : ""}{" "}
                                 {x.confidence != null
                                   ? Math.round(x.confidence * 100) + "%"
                                   : ""}
