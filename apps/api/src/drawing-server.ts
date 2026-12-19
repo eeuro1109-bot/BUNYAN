@@ -1,66 +1,15 @@
 import { createServer } from "node:http";
-import {
-  jsonSchema,
-  validate,
-  type Analysis,
-} from "../../web/src/drawings/schema.ts";
-import { systemPrompt } from "./drawing-prompt.ts";
+import { validate, type Analysis } from "../../web/src/drawings/schema.ts";
+
 import { pathToFileURL } from "node:url";
 import { authenticate, issue, limiter, settings } from "./drawing-access.ts";
-type Health = "ready" | "offline" | "model_missing" | "unsupported";
-export interface AIProvider {
-  readonly name: string;
-  readonly model: string;
-  health(signal: AbortSignal): Promise<Health>;
-  extract(image: Buffer, page: number, signal: AbortSignal): Promise<unknown>;
-}
-export function localVision(model: string): AIProvider {
-  return {
-    name: "ollama",
-    model,
-    async health(signal) {
-      const r = await fetch("http://127.0.0.1:11434/api/show", {
-        method: "POST",
-        redirect: "error",
-        signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model }),
-      });
-      if (!r.ok) return r.status === 404 ? "model_missing" : "offline";
-      const meta = (await r.json()) as { capabilities?: string[] };
-      return meta.capabilities?.includes("vision") === true
-        ? "ready"
-        : "unsupported";
-    },
-    async extract(image, page, signal) {
-      const res = await fetch("http://127.0.0.1:11434/api/chat", {
-        method: "POST",
-        redirect: "error",
-        signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model,
-          stream: false,
-          format: jsonSchema,
-          options: { temperature: 0, num_predict: 8192 },
-          messages: [
-            { role: "system", content: systemPrompt },
-            {
-              role: "user",
-              content: "Page " + page,
-              images: [image.toString("base64")],
-            },
-          ],
-        }),
-      });
-      if (!res.ok) throw Error("Unavailable");
-      const body = (await res.json()) as { message: { content: string } };
-      return JSON.parse(body.message.content);
-    },
-  };
-}
+import { registry, limits, type ProviderRegistry } from "./ai/registry.ts";
+import { Failure, failure, type RequestContext } from "./ai/protocol.ts";
+export type { AIProvider } from "./ai/protocol.ts";
+export { localVision } from "./ai/ollama.ts";
 export function sanitize(result: unknown, page: number): Analysis {
   const a = validate(result, page);
+  if (a.drawing_evidence?.some((f) => f.page !== page)) throw Error("Page");
   delete a.page_index;
   delete a.sheets;
   delete a.session_id;
@@ -136,12 +85,14 @@ async function bounded<T>(
 }
 export function server(
   config: ReturnType<typeof settings>,
-  provider?: AIProvider,
+  providers: ProviderRegistry,
+  options = limits(process.env),
 ) {
   const inbound = limiter(180),
     check = limiter(30),
-    pages = limiter(6);
-  let busy = false;
+    pages = limiter(options.rpm);
+  let busy = 0;
+  const seen = new Map<string, number>();
   const api = createServer(
     {
       headersTimeout: 10000,
@@ -171,7 +122,7 @@ export function server(
         res.setHeader("Access-Control-Allow-Methods", "POST");
         res.setHeader(
           "Access-Control-Allow-Headers",
-          "Authorization, Content-Type, X-Sheet-Page, X-Drawing-Project",
+          "Authorization, Content-Type, X-Sheet-Page, X-Drawing-Project, X-Vision-Target, X-Request-Id, X-Vision-Consent",
         );
         res.setHeader("Access-Control-Max-Age", "600");
         return finish(204);
@@ -183,6 +134,16 @@ export function server(
         return finish(403);
       const cancel = new AbortController();
       res.once("close", () => cancel.abort());
+      const target = req.headers["x-vision-target"] ?? providers.primary;
+      if (typeof target !== "string") return finish(400);
+      const entry = providers.get(target, subject.admin);
+      if (target && !entry) return finish(403);
+      const context = (signal: AbortSignal): RequestContext => ({
+        signal,
+        retries: options.retries,
+        attempts: 0,
+        usage: null,
+      });
       if (health) {
         if (
           req.headers["transfer-encoding"] ||
@@ -190,19 +151,33 @@ export function server(
         )
           return finish(400);
         if (!check(subject.user)) return finish(429);
-        if (!provider)
-          return finish(200, { server: true, state: "unconfigured" });
-        const state = await bounded(4500, cancel.signal, (s) =>
-          provider.health(s),
-        ).catch(() => "offline");
+        const state = entry
+          ? await bounded(options.health, cancel.signal, (s) =>
+              providers.check(target, subject.admin, context(s)),
+            ).catch(failure)
+          : "unconfigured";
         return finish(200, {
           server: true,
           state,
-          provider: provider.name,
-          model: provider.model,
+          target,
+          admin: subject.admin,
+          choices: providers.options(subject.admin),
+          fallback: providers.fallback,
+          timeout: options.timeout,
+          rpm: options.rpm,
+          provider: entry?.provider.name,
+          model: entry?.provider.model,
+          external: entry?.provider.external,
         });
       }
-      if (!provider) return finish(503);
+      if (!entry?.configured) return finish(503);
+      if (!target || req.headers["x-vision-consent"] !== target)
+        return finish(403);
+      const request = req.headers["x-request-id"];
+      if (typeof request !== "string" || !/^[-a-f0-9]{36}$/i.test(request))
+        return finish(400);
+      const unique = JSON.stringify([subject.user, subject.project, request]);
+      if ((seen.get(unique) ?? 0) > Date.now()) return finish(409);
       const page = Number(req.headers["x-sheet-page"]),
         size = Number(req.headers["content-length"]);
       if (
@@ -213,14 +188,21 @@ export function server(
         size < 32
       )
         return finish(400);
-      if (size > 12000000) return finish(413);
+      if (size > options.bytes) return finish(413);
       if (
         req.headers["content-type"] !== "image/png" ||
         req.headers["content-encoding"]
       )
         return finish(415);
-      if (busy || !pages(subject.user)) return finish(429);
-      busy = true;
+      if (busy >= options.concurrency || !pages(subject.user))
+        return finish(429);
+      for (const [key, until] of seen)
+        if (until <= Date.now()) seen.delete(key);
+      if (seen.size >= 10000) return finish(429);
+      seen.set(unique, Date.now() + 600000);
+      busy++;
+      const start = performance.now(),
+        ctx = context(cancel.signal);
       try {
         const parts: Buffer[] = [];
         let n = 0;
@@ -239,21 +221,45 @@ export function server(
           return finish(415);
         const pixels = image.readUInt32BE(16) * image.readUInt32BE(20);
         if (!pixels || pixels > 10000000) return finish(415);
-        const result = await bounded(90000, cancel.signal, (s) =>
-          provider.extract(image, page, s),
-        );
-        finish(200, sanitize(result, page));
+        if (!entry.provider.external) {
+          const state = await bounded(options.health, cancel.signal, (s) =>
+            providers.check(target, subject.admin, context(s)),
+          );
+          if (state !== "ready") throw new Failure(state);
+        }
+        const output = await bounded(options.timeout, cancel.signal, (s) => {
+          ctx.signal = s;
+          return entry.provider.extract(
+            {
+              image: image.toString("base64"),
+              page,
+              maxTokens: options.maxTokens,
+            },
+            ctx,
+          );
+        });
+        let result: Analysis;
+        try {
+          result = sanitize(JSON.parse(output), page);
+        } catch {
+          throw new Failure("invalid");
+        }
+        entry.verifiedUntil = Date.now() + 300000;
+        finish(200, { result, metric: providers.metric(target, start, ctx) });
       } catch (error) {
-        finish(
-          error instanceof Error && error.name === "TimeoutError" ? 504 : 502,
-        );
+        entry.verifiedUntil = 0;
+        const state = failure(error);
+        finish(state === "timeout" ? 504 : 502, {
+          state,
+          metric: providers.metric(target, start, ctx),
+        });
       } finally {
-        busy = false;
+        busy--;
       }
     },
   );
   api.maxConnections = 128;
-  api.setTimeout(125000);
+  api.setTimeout(options.timeout + options.health + 35000);
   return api;
 }
 if (
@@ -263,11 +269,15 @@ if (
   const config = settings(process.env);
   if (process.argv[2] === "issue") {
     process.stdout.write(
-      issue(config, process.argv[3], process.argv[4]) + "\n",
+      issue(
+        config,
+        process.argv[3],
+        process.argv[4],
+        process.argv[5] === "--admin",
+      ) + "\n",
     );
   } else {
-    const model = process.env.DRAWING_LOCAL_MODEL?.trim();
-    const api = server(config, model ? localVision(model) : undefined);
+    const api = server(config, registry(process.env));
     api.listen(config.port, "127.0.0.1");
     process.once("SIGTERM", () => api.close());
   }

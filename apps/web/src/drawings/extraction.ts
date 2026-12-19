@@ -71,7 +71,11 @@ export async function analyzeFile(
         signal.throwIfAborted();
         if (
           error instanceof Error &&
-          ["401", "403", "503", "429"].includes(error.message)
+          (error instanceof TypeError ||
+            error.name === "TimeoutError" ||
+            ["401", "403", "409", "502", "503", "504", "429"].includes(
+              error.message,
+            ))
         )
           visual = null;
         processing = "fallback";

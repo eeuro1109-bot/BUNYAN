@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { validate } from "./schema.ts";
 declare const __DRAWING_API_ORIGIN__: string;
 export const apiOrigin = __DRAWING_API_ORIGIN__;
@@ -18,58 +19,89 @@ function headers(project: string, pass: string) {
     ...(pass ? { Authorization: "Bearer " + pass } : {}),
   };
 }
-export type Health = {
+const states = z.enum([
+  "ready",
+  "unverified",
+  "offline",
+  "model_missing",
+  "unsupported",
+  "credentials",
+  "limited",
+  "invalid",
+  "timeout",
+  "rejected",
+  "unconfigured",
+]);
+const response = z.object({
+  server: z.literal(true),
+  state: states,
+  admin: z.boolean(),
+  target: z.string(),
+  choices: z.array(z.string()),
+  fallback: z.string(),
+  provider: z.string().optional(),
+  model: z.string().optional(),
+  external: z.boolean().optional(),
+  timeout: z.int().positive().max(180000),
+  rpm: z.int().positive(),
+});
+type Live = z.infer<typeof response>;
+export type Health = Partial<Omit<Live, "state">> & {
   state:
-    | "disabled"
-    | "unreachable"
-    | "unauthorized"
-    | "forbidden"
-    | "limited"
-    | "offline"
-    | "model_missing"
-    | "unsupported"
-    | "ready"
-    | "unconfigured";
-  model?: string;
-  provider?: string;
+    Live["state"] | "disabled" | "unreachable" | "unauthorized" | "forbidden";
 };
-export async function health(project: string, pass: string): Promise<Health> {
+const metric = z.object({
+  id: z.string(),
+  requests: z.int().nonnegative(),
+  ms: z.int().nonnegative(),
+  input: z.int().nonnegative().nullable(),
+  output: z.int().nonnegative().nullable(),
+  cost: z.number().nonnegative().nullable(),
+  source: z.string().nullable(),
+});
+export type Metric = z.infer<typeof metric> & {
+  page: number;
+  state: Health["state"];
+};
+export function usable(item: Health | null) {
+  return (
+    !!item?.target && (item.state === "ready" || item.state === "unverified")
+  );
+}
+export async function health(
+  project: string,
+  pass: string,
+  target = "",
+): Promise<Health> {
   if (!apiOrigin) return { state: "disabled" };
   try {
-    const response = await fetch(endpoint + "/health", {
+    const r = await fetch(endpoint + "/health", {
       method: "POST",
-      headers: headers(project, pass),
+      headers: {
+        ...headers(project, pass),
+        ...(target ? { "X-Vision-Target": target } : {}),
+      },
       credentials: "omit",
       redirect: "error",
       referrerPolicy: "strict-origin",
-      signal: AbortSignal.timeout(6500),
+      signal: AbortSignal.timeout(17000),
     });
-    if (response.status === 401) return { state: "unauthorized" };
-    if (response.status === 403) return { state: "forbidden" };
-    if (response.status === 429) return { state: "limited" };
-    if (!response.ok) throw Error();
-    const data = await response.json();
-    if (
-      data.server !== true ||
-      ![
-        "offline",
-        "model_missing",
-        "unsupported",
-        "ready",
-        "unconfigured",
-      ].includes(data.state)
-    )
-      throw Error();
-    if (data.state === "unconfigured") return { state: data.state };
+    if (r.status === 401) return { state: "unauthorized" };
+    if (r.status === 403) return { state: "forbidden" };
+    if (r.status === 429) return { state: "limited" };
+    if (!r.ok) throw Error();
+    const data = response.parse(await r.json());
     if (
       !pass ||
-      typeof data.model !== "string" ||
-      !data.model ||
-      typeof data.provider !== "string" ||
-      !data.provider
+      (target && target !== data.target) ||
+      (usable(data) &&
+        (!data.model ||
+          !data.provider ||
+          data.target !== data.provider + "/" + data.model ||
+          typeof data.external !== "boolean"))
     )
       throw Error();
-    return { state: data.state, model: data.model, provider: data.provider };
+    return data;
   } catch {
     return { state: "unreachable" };
   }
@@ -82,9 +114,39 @@ export type VisionReader = (
 export async function connect(
   project: string,
   pass: string,
+  selection: Health,
+  allowFallback: (id: string) => boolean,
+  record: (m: Metric) => void,
 ): Promise<VisionReader | null> {
-  if ((await health(project, pass)).state !== "ready") return null;
-  return (canvas, page, signal) => vision(project, pass, canvas, page, signal);
+  let current = await health(project, pass, selection.target);
+  if (
+    !usable(current) ||
+    current.target !== selection.target ||
+    current.external !== selection.external
+  )
+    return null;
+  let alternate = current.fallback;
+  return async (canvas, page, signal) => {
+    try {
+      return await vision(project, pass, canvas, page, signal, current, record);
+    } catch (error) {
+      signal.throwIfAborted();
+      const id = alternate;
+      alternate = "";
+      if (
+        !id ||
+        id === current.target ||
+        !(error instanceof Error) ||
+        !["502", "504", "503"].includes(error.message) ||
+        !allowFallback(id)
+      )
+        throw error;
+      const next = await health(project, pass, id);
+      if (!usable(next)) throw error;
+      current = next;
+      return vision(project, pass, canvas, page, signal, current, record);
+    }
+  };
 }
 async function vision(
   project: string,
@@ -92,7 +154,11 @@ async function vision(
   canvas: HTMLCanvasElement,
   page: number,
   signal: AbortSignal,
+  choice: Health,
+  record: (m: Metric) => void,
 ) {
+  const requestId = crypto.randomUUID(),
+    target = choice.target!;
   const body = await new Promise<Blob | null>((ok) =>
     canvas.toBlob(ok, "image/png"),
   );
@@ -105,8 +171,17 @@ async function vision(
       credentials: "omit",
       referrerPolicy: "strict-origin",
       redirect: "error",
-      headers: { ...headers(project, pass), "X-Sheet-Page": String(page) },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(95000)]),
+      headers: {
+        ...headers(project, pass),
+        "X-Vision-Target": target,
+        "X-Vision-Consent": target,
+        "X-Request-Id": requestId,
+        "X-Sheet-Page": String(page),
+      },
+      signal: AbortSignal.any([
+        signal,
+        AbortSignal.timeout((choice.timeout ?? 90000) + 35000),
+      ]),
     });
     if (res.status === 429 && attempt < 5) {
       await new Promise<void>((ok, fail) => {
@@ -122,7 +197,13 @@ async function vision(
       });
       continue;
     }
+    if (!res.ok && ![502, 504].includes(res.status))
+      throw Error(String(res.status));
+    const data = await res.json();
+    const m = metric.parse(data.metric);
+    if (m.id !== target) throw Error("invalid");
+    record({ ...m, page, state: res.ok ? "ready" : states.parse(data.state) });
     if (!res.ok) throw Error(String(res.status));
-    return validate(await res.json(), page);
+    return validate(data.result, page);
   }
 }

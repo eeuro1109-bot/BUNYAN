@@ -31,7 +31,12 @@ function sign(payload: string, config: Config) {
 }
 const valid = (value: unknown) =>
   typeof value === "string" && /^[\p{L}\p{N}_.@:-]{1,128}$/u.test(value);
-export function issue(config: Config, user?: string, project?: string) {
+export function issue(
+  config: Config,
+  user?: string,
+  project?: string,
+  admin = false,
+) {
   if (!valid(user) || !valid(project))
     throw Error("Expected user ID and project ID");
   const body = Buffer.from(
@@ -40,6 +45,7 @@ export function issue(config: Config, user?: string, project?: string) {
       project,
       aud: config.origin,
       scope: "drawing:analyze",
+      admin,
       expires: Date.now() + 3600000,
     }),
   ).toString("base64url");
@@ -66,6 +72,7 @@ export function authenticate(config: Config, authorization?: string) {
       valid(claims.project)
     )
       return {
+        admin: claims.admin === true,
         user: String(claims.user),
         project: encodeURIComponent(claims.project),
       };

@@ -45,7 +45,14 @@ import {
 } from "./bridge.ts";
 import { label, issueLabel } from "./labels.ts";
 import Editor from "./Editor.tsx";
-import { apiOrigin, connect, health, type Health } from "./vision.ts";
+import {
+  apiOrigin,
+  connect,
+  health,
+  usable,
+  type Metric,
+  type Health,
+} from "./vision.ts";
 import { D, boq } from "../boq/store.ts";
 import "./style.css";
 function download(value: unknown, name: string) {
@@ -67,7 +74,10 @@ export default function Drawings({ t }: { t: Translate }) {
     [useVision, enableVision] = useState(false);
   const pass = useRef<HTMLInputElement>(null),
     checkId = useRef(0);
-  const ready = provider?.state === "ready";
+  const selectedTarget = useRef("");
+  const [metrics, measure] = useState<Metric[]>([]);
+  const ready = usable(provider);
+  const display = (n: number | null) => n ?? "—";
   const messages: Record<Health["state"], string> = {
     disabled: t(
       "لم يُضبط عنوان خادم التحليل.",
@@ -96,10 +106,18 @@ export default function Drawings({ t }: { t: Translate }) {
       "الخادم متصل دون نموذج مهيأ.",
       "Server online. No model configured.",
     ),
-    ready: t(
-      "النموذج يدعم الصور · ٦ صفحات بالدقيقة",
-      "Vision available · 6 pages/min",
+    ready: t("دعم الصور متاح", "Vision available"),
+    unverified: t(
+      "النموذج متصل. يتأكد دعم الصور عند أول تحليل بموافقتك.",
+      "Model reachable. Vision will be verified on your first authorized analysis.",
     ),
+    credentials: t(
+      "تحقق من صلاحيات المزود ومفتاح الخادم.",
+      "Check server credentials and provider permissions.",
+    ),
+    invalid: t("استجابة غير صالحة", "Invalid response"),
+    rejected: t("رفض المزود الطلب", "Provider rejected request"),
+    timeout: t("انتهت المهلة", "Timed out"),
   };
   async function checkProvider() {
     const id = ++checkId.current;
@@ -107,26 +125,55 @@ export default function Drawings({ t }: { t: Translate }) {
     const result = await health(
       boq.projectId,
       pass.current?.value.trim() ?? "",
+      selectedTarget.current,
     );
     if (id === checkId.current) {
       status(result);
-      if (result.state !== "ready") enableVision(false);
+      if (!usable(result)) enableVision(false);
     }
   }
   async function authorizeVision() {
     if (
       !ready ||
+      !provider?.target ||
       !confirm(
         t("إرسال صور جميع الصفحات إلى ", "Send all page images to ") +
           apiOrigin +
-          "?",
+          " → " +
+          provider.target +
+          "? " +
+          (provider.external
+            ? t(
+                "مزود خارجي قد يفرض رسوماً.",
+                "External provider. Charges may apply.",
+              )
+            : ""),
       )
     )
       throw new DOMException("Cancelled", "AbortError");
-    const read = await connect(boq.projectId, pass.current?.value.trim() ?? "");
+    measure([]);
+    const read = await connect(
+      boq.projectId,
+      pass.current?.value.trim() ?? "",
+      provider,
+      (id) =>
+        confirm(
+          t(
+            "تعذر التحليل. هل تسمح بإرسال الصفحة والصفحات المتبقية إلى المزود البديل؟ قد تترتب رسوم إضافية. ",
+            "Analysis failed. Send this and remaining pages to the fallback? Extra charges may apply. ",
+          ) + id,
+        ),
+      (row) => measure((list) => [...list, row]),
+    );
     if (!read) {
       void checkProvider();
-      throw Error("503");
+      warn(
+        t(
+          "تعذر الاتصال بالنموذج. ستستمر المراجعة المحلية.",
+          "Model unavailable. Continuing locally.",
+        ),
+      );
+      return null;
     }
     return read;
   }
@@ -262,6 +309,7 @@ export default function Drawings({ t }: { t: Translate }) {
     search("");
   }
   function resetView() {
+    measure([]);
     job.current?.abort();
     select(undefined);
     open(undefined);
@@ -319,6 +367,7 @@ export default function Drawings({ t }: { t: Translate }) {
       await refresh();
       return;
     }
+    measure([]);
     const r = await openFile(file);
     const token = new AbortController();
     job.current = token;
@@ -496,6 +545,7 @@ export default function Drawings({ t }: { t: Translate }) {
     });
   }
   async function scan(visual = false) {
+    measure([]);
     if (!reader || !data) throw Error("PDF");
     const token = new AbortController();
     job.current = token;
@@ -666,6 +716,8 @@ export default function Drawings({ t }: { t: Translate }) {
                 maxLength={2100}
                 onChange={() => {
                   ++checkId.current;
+                  selectedTarget.current = "";
+                  measure([]);
                   enableVision(false);
                   status({ state: "unauthorized" });
                 }}
@@ -679,14 +731,95 @@ export default function Drawings({ t }: { t: Translate }) {
             </button>
           </>
         )}
+        {provider?.admin && provider.choices?.length ? (
+          <label>
+            {t("إدارة المزود والنموذج", "Provider and model settings")}
+            <select
+              disabled={busy}
+              value={provider.target ?? ""}
+              onChange={(e) => {
+                selectedTarget.current = e.target.value;
+                enableVision(false);
+                void checkProvider();
+              }}
+            >
+              <option value="">{t("إعداد الخادم", "Server default")}</option>
+              {provider.choices.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        {provider?.fallback && provider.fallback !== provider.target && (
+          <button
+            disabled={busy}
+            onClick={() => {
+              selectedTarget.current = provider.fallback!;
+              enableVision(false);
+              void checkProvider();
+            }}
+          >
+            {t("فحص البديل", "Check fallback")} · {provider.fallback}
+          </button>
+        )}
+        {selectedTarget.current && (
+          <button
+            disabled={busy}
+            onClick={() => {
+              selectedTarget.current = "";
+              enableVision(false);
+              void checkProvider();
+            }}
+          >
+            {t("العودة للمزود الافتراضي", "Use default provider")}
+          </button>
+        )}
         <span role="status">
           {provider
-            ? [messages[provider.state], provider.provider, provider.model]
+            ? [
+                messages[provider.state],
+                provider.provider,
+                provider.model,
+                provider.rpm
+                  ? provider.rpm + t(" صفحات/دقيقة", " pages/min")
+                  : "",
+              ]
                 .filter(Boolean)
                 .join(" · ")
             : t("فحص الاتصال…", "Checking connection…")}
         </span>
       </section>
+      {metrics.length > 0 && (
+        <details className="card">
+          <summary>
+            {t(
+              "استهلاك آخر تحليل بصري · طلبات المزود",
+              "Last vision analysis · provider requests",
+            )}{" "}
+            {metrics.reduce((n, r) => n + r.requests, 0)} ·{" "}
+            {metrics.reduce((n, r) => n + r.ms, 0)} ms
+          </summary>
+          <p>
+            {t(
+              "الرموز الواردة والصادرة حسب بيانات المزود. الشرطة تعني أن البيان غير متوفر.",
+              "Input and output tokens reported by provider. A dash means unavailable.",
+            )}
+          </p>
+          {metrics.map((r, i) => (
+            <p key={i}>
+              {t("صفحة ", "Page ")}
+              {r.page} · <bdi>{r.id}</bdi> ·{" "}
+              {r.state === "ready" ? t("نجح", "Success") : messages[r.state]} ·{" "}
+              {r.requests} {t("طلب", "requests")} · {r.ms} ms ·{" "}
+              {t("وارد", "In")} {display(r.input)} · {t("صادر", "Out")}{" "}
+              {display(r.output)} · {t("التقدير", "Estimate")} USD{" "}
+              {display(r.cost)} {r.source && <bdi>{r.source}</bdi>}
+            </p>
+          ))}
+        </details>
+      )}
       {running > 0 && (
         <div className="planBar">
           <bdi>
