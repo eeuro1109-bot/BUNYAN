@@ -1,3 +1,7 @@
+import { classifyDocument } from "./classification/engine.ts";
+import { ClassificationPanel, Decision } from "./classification/Panel.tsx";
+import { information } from "./classification/information.ts";
+import { caption } from "./classification/labels.ts";
 import VectorPanel, { vectorStatus } from "./vector/Panel.tsx";
 import { extractPages } from "./vector/engine.ts";
 import OCRPanel from "./ocr/Panel.tsx";
@@ -441,6 +445,9 @@ export default function Drawings({ t }: { t: Translate }) {
         at: new Date().toISOString(),
         version: 1,
       };
+      await classifyDocument(entry, entry.data, token.signal);
+      summarize(entry.data);
+      entry.data = validate(entry.data, r.pages);
       await persist(id, entry, file, drop, remove, false, token.signal);
       token.signal.throwIfAborted();
       await refresh();
@@ -463,6 +470,8 @@ export default function Drawings({ t }: { t: Translate }) {
           progress,
         );
         token.signal.throwIfAborted();
+        await classifyDocument(entry, result, token.signal);
+        summarize(result);
         checkLinks(result);
         const saved = await save(
           result,
@@ -494,8 +503,15 @@ export default function Drawings({ t }: { t: Translate }) {
     }
   }
   async function commit(next: Analysis, event: string, signal?: AbortSignal) {
-    checkLinks(next);
     next = structuredClone(next);
+    if (!/^(Approved|Rejected|BOQ)/.test(event)) {
+      await classifyDocument(
+        current!,
+        next,
+        signal ?? new AbortController().signal,
+      );
+    }
+    checkLinks(next);
     summarize(next);
     const drawingEvidence = next.drawing_evidence ?? [];
     for (const k of [
@@ -1135,6 +1151,15 @@ export default function Drawings({ t }: { t: Translate }) {
               </>
             )}
           </div>
+          {current && currentSheet && (
+            <ClassificationPanel
+              key={current.project}
+              project={current.project}
+              sheet={currentSheet}
+              t={t}
+              refresh={() => void run(() => commit(data, "Classification"))}
+            />
+          )}
           {reader.vectors && current && currentSheet && (
             <VectorPanel
               key={d.id + "/" + page + "/" + currentSheet.vector?.key}
@@ -1482,10 +1507,24 @@ export default function Drawings({ t }: { t: Translate }) {
                     .slice(0, 200)
                     .map((x, i) => (
                       <div key={i} className="planBar">
+                        {information(x.text) !== "unknown" && (
+                          <small>{caption(information(x.text), t)}</small>
+                        )}
                         <button title={x.kind} onClick={() => jump(x)}>
                           {x.text}
                         </button>
                         <button
+                          disabled={[
+                            "grade",
+                            "sheet",
+                            "scale",
+                            "legend",
+                            "revision",
+                            "axis",
+                            "schedule",
+                            "space",
+                            "note",
+                          ].includes(information(x.text))}
                           onClick={() => {
                             jump(x);
                             const linked = rows.filter((e) =>
@@ -1609,6 +1648,7 @@ export default function Drawings({ t }: { t: Translate }) {
                               }
                             </div>
                           )}
+                          <Decision e={e} jump={jump} edit={editor} t={t} />
                           {e.source_references.slice(1).map((ref, i) => (
                             <button key={i} onClick={() => jump(ref)}>
                               ↗ {ref.page}

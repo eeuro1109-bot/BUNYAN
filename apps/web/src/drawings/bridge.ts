@@ -24,6 +24,50 @@ const earthItems = earthKeys.map((id) => {
   return { id, ar: r.label[0], en: r.label[1] };
 });
 const clearing = "site-clearing";
+export interface DrawingAdapter {
+  categoryId: string;
+  libraryItemId: string;
+  calculatorId: string;
+  geometry: (e: Element) => readonly (keyof Element["dimensions_m"])[];
+  settings?: (e: Element) => Record<string, readonly string[]>;
+  calculate: (e: Element) => NewEntry;
+}
+const registered = new Map<string, DrawingAdapter>();
+export function calculatorFor(e: Element) {
+  const id = e.library_item_id;
+  if (!id || !e.category_id) return null;
+  const adapter = registered.get(id);
+  if (adapter?.categoryId === e.category_id) return adapter.calculatorId;
+  if (
+    e.category_id === earthworksDivision.id &&
+    (id === clearing || earthKeys.includes(id))
+  )
+    return id;
+  if (
+    [concreteWorks, masonryWorks].some(
+      (m) => m.categoryId === e.category_id && m.items.some((i) => i.id === id),
+    )
+  )
+    return id;
+  return null;
+}
+export function registerDrawingAdapter(adapter: DrawingAdapter) {
+  const item = library.getItem(adapter.libraryItemId);
+  if (
+    !adapter.calculatorId.trim() ||
+    item?.categoryId !== adapter.categoryId ||
+    registered.has(adapter.libraryItemId) ||
+    earthKeys.includes(adapter.libraryItemId) ||
+    adapter.libraryItemId === clearing ||
+    [...c.items, ...m.items].some((x) => x.id === adapter.libraryItemId)
+  )
+    throw Error("Adapter");
+  registered.set(adapter.libraryItemId, adapter);
+}
+function adapterFor(e: Element) {
+  const adapter = registered.get(e.library_item_id ?? "");
+  return adapter && adapter.categoryId === e.category_id ? adapter : undefined;
+}
 export function choices(category: string) {
   const known = [concreteWorks, masonryWorks]
     .filter((x) => x.categoryId === category)
@@ -58,6 +102,8 @@ export function checkLinks(a: Analysis) {
 }
 const str = (v: unknown) => (v == null ? "" : String(v));
 export function params(e: Element) {
+  const adapter = adapterFor(e);
+  if (adapter) return adapter.settings?.(e) ?? {};
   const ci = c.items.find((i) => i.id === e.library_item_id),
     mi = m.items.find((i) => i.id === e.library_item_id);
   const options: Record<string, readonly string[]> = earthParams(e);
@@ -119,10 +165,10 @@ export function params(e: Element) {
   }
   return options;
 }
-export function missing(e: Element) {
-  const keys = ["tag_or_name", "category_id", "count"].filter(
-    (k) => !e[k as keyof Element],
-  );
+export function geometryFields(e: Element) {
+  const keys: string[] = ["count"];
+  const adapter = adapterFor(e);
+  if (adapter) return [...keys, ...adapter.geometry(e)];
   const i = c.items.find((x) => x.id === e.library_item_id),
     j = m.items.find((x) => x.id === e.library_item_id);
   const a = e.additional_properties;
@@ -137,8 +183,7 @@ export function missing(e: Element) {
       dims.push("depth");
     else if (item === "trench") dims.push("diameter");
     else if (item !== "grading") dims.push("thickness");
-    for (const k of dims)
-      if (!e.dimensions_m[k as keyof Element["dimensions_m"]]) keys.push(k);
+    for (const k of dims) keys.push(k);
   }
   const req = i
     ? c.dimensions({
@@ -151,20 +196,31 @@ export function missing(e: Element) {
     : [];
   for (const k of fields)
     if (
-      e.dimensions_m[k] === null &&
-      (req.includes(k + "M") ||
-        (i?.id === "steel" && k === "diameter") ||
-        (j &&
-          ["length", "thickness", j.id === "dpc" ? "width" : "height"].includes(
-            k,
-          )) ||
-        (e.library_item_id === clearing &&
-          !e.geometry.coordinates.length &&
-          !e.geometry.segments.length &&
-          ["length", "width"].includes(k)))
+      req.includes(k + "M") ||
+      (i?.id === "steel" && k === "diameter") ||
+      (j &&
+        ["length", "thickness", j.id === "dpc" ? "width" : "height"].includes(
+          k,
+        )) ||
+      (e.library_item_id === clearing &&
+        !e.geometry.coordinates.length &&
+        !e.geometry.segments.length &&
+        ["length", "width"].includes(k))
     )
       keys.push(k);
-  return [...keys, ...missingParams(e).filter(isGeometry)];
+  return [...new Set([...keys, ...Object.keys(params(e)).filter(isGeometry)])];
+}
+export function missing(e: Element) {
+  return [
+    ...["tag_or_name", "category_id"].filter((k) => !e[k as keyof Element]),
+    ...geometryFields(e).filter((k) =>
+      k === "count"
+        ? !e.count
+        : Object.hasOwn(e.dimensions_m, k)
+          ? e.dimensions_m[k as keyof Element["dimensions_m"]] == null
+          : missingParams(e).includes(k),
+    ),
+  ];
 }
 export const isGeometry = (k: string) =>
   /M[23]?$|HV$|^slope[XY]$/.test(k) ||
@@ -244,7 +300,16 @@ export function calculate(a: Analysis, e: Element): NewEntry | null {
     description: e.tag_or_name!,
   };
   let result: NewEntry;
-  if (ci) {
+  const adapter = adapterFor(e);
+  if (!calculatorFor(e)) return null;
+  if (adapter) {
+    result = adapter.calculate(e);
+    if (
+      result.categoryId !== e.category_id ||
+      result.libraryItemId !== e.library_item_id
+    )
+      throw Error("ID");
+  } else if (ci) {
     if (e.openings.length && !ci.requiredInputs.some((k) => k === "openings"))
       throw Error("Openings");
     const draft = c.start(ci);

@@ -59,7 +59,9 @@ export default function Editor({
           x: point.x,
           y: point.y,
           field,
-          method,
+          ...(["category_id", "library_item_id"].includes(field)
+            ? { origin: "manual" as const, method: "manual" as const }
+            : { method }),
           quote: note.trim() || null,
         },
       ],

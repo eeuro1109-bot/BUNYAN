@@ -1,3 +1,4 @@
+import { caption, targetName } from "../drawings/classification/labels.ts";
 import { issueLabel, label } from "../drawings/labels.ts";
 import { statusText, pageDetails } from "../drawings/status.ts";
 import { referenceStates, units } from "@bunyan/units";
@@ -229,6 +230,39 @@ export function report(
       e.material_spec,
       statusText(e.review_status, t),
     ]),
+  );
+  add(
+    t("التصنيف الهندسي", "Engineering classification"),
+    [
+      sheet,
+      tag,
+      t("التخصص", "Discipline"),
+      t("نوع العنصر", "Type"),
+      t("الباب والبند", "Division and item"),
+      t("حالة التصنيف", "Classification"),
+      t("الترجيح التقديري %", "Heuristic score %"),
+      t("الأسباب", "Reasons"),
+      t("البدائل", "Alternatives"),
+      t("مصادر الترجيح", "Sources"),
+    ],
+    elements.map(({ name, e }) => {
+      const c = e.classification;
+      return [
+        name,
+        e.tag_or_name,
+        c?.discipline ?? null,
+        c?.type ?? e.element_type,
+        describe(e.category_id, e.library_item_id),
+        c ? caption(c.status, t) : null,
+        c?.score != null ? Math.round(c.score * 100) : null,
+        c?.reasons.map((r) => caption(r, t)).join(" · ") ?? null,
+        c?.alternatives.map((v) => targetName(v, t)).join(" / ") ?? null,
+        c?.evidence
+          .map((f) => caption(f.source, t) + " · " + f.page + " · " + f.quote)
+          .join(" / ")
+          .slice(0, 2000) ?? null,
+      ];
+    }),
   );
   const evidenceRows = (
     name: string,

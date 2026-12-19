@@ -24,6 +24,7 @@ export function sanitize(result: unknown, page: number): Analysis {
     )
       throw Error("Page");
     delete e.conflicting_fields;
+    delete e.classification;
     if (e.extraction_method !== "written") e.extraction_method = "inferred";
     for (const k of [
       ...Object.keys(e.dimensions_m),

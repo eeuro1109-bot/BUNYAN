@@ -1,10 +1,8 @@
 import { D } from "@bunyan/clearing";
 import { blank, type Element } from "./schema.ts";
 import type { Mark } from "./reader.ts";
-export const numbers = (v: string) =>
-  v
-    .replace(/[٠-٩۰-۹]/g, (c) => String(c.charCodeAt(0) & 15))
-    .replaceAll("٫", ".");
+import { numbers, information } from "./classification/information.ts";
+export { numbers };
 export const normalize = (v: string) =>
   numbers(v)
     .toLowerCase()
@@ -245,6 +243,26 @@ export function observe(m: Mark, units?: Mark) {
   const e = blank({ page: m.page, x: m.x, y: m.y });
   e.extraction_method = "written";
   let s = stripView(numbers(m.text).replaceAll("−", "-"));
+  const kind = information(m.text);
+  if (
+    [
+      "scale",
+      "revision",
+      "sheet",
+      "grade",
+      "legend",
+      "space",
+      "axis",
+      "schedule",
+    ].includes(kind)
+  )
+    return e;
+  if (
+    kind === "note" &&
+    !/^(?:all|typical|جميع|كافة|كل)\s/iu.test(s) &&
+    !/(?:all|جميع|كل)\s/iu.test(s)
+  )
+    return e;
   // Keep labels in front of a named subject attached to the same observation.
   s = s
     .replace(
@@ -256,6 +274,18 @@ export function observe(m: Mark, units?: Mark) {
       "$1 count=$2",
     )
     .replace(/^(?:ملاحظة|note)\s*[:=]\s*/iu, "");
+  // An explicit grade alongside a distinct element mark belongs to the specification.
+  if (symbols(s).some((id) => information(id) === "unknown"))
+    s = s.replace(
+      /(?<![\p{L}\d])(?:C\d{2,3}(?:\/\d+)?|B\d{3}[A-Z]?|S\d{3}[A-Z]*)(?![\p{L}\d])/giu,
+      (grade) => {
+        if (!e.material_spec) {
+          e.material_spec = grade;
+          proof(e, "material_spec", m);
+        }
+        return " ";
+      },
+    );
   const compact = size(e, m, undefined, units);
   if (compact)
     s = s

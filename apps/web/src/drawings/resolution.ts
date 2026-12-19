@@ -1,4 +1,5 @@
-import { categories, choices } from "./bridge.ts";
+import { phrase, contains } from "./classification/terms.ts";
+import { nonElement } from "./classification/information.ts";
 import {
   normalize,
   symbols,
@@ -8,115 +9,6 @@ import {
 import type { Analysis, Element } from "./schema.ts";
 import type { Mark } from "./reader.ts";
 
-// Inflection only. Item IDs and category membership always come from the catalogue.
-const roots = new Map(
-  Object.entries({
-    ابواب: "باب",
-    شبابيك: "شباك",
-    نوافذ: "شباك",
-    نافذة: "شباك",
-    جدران: "جدار",
-    حوائط: "جدار",
-    حائط: "جدار",
-    ساندة: "ساند",
-    اعمدة: "عمود",
-    اسقف: "سقف",
-    سقوف: "سقف",
-    جسور: "جسر",
-    اعتاب: "عتب",
-    اسس: "اساس",
-    خرسانية: "خرساني",
-    واجهات: "واجهة",
-    قواطع: "قاطع",
-    انابيب: "انبوب",
-    طرق: "طريق",
-    انفاق: "نفق",
-    ركائز: "ركيزة",
-    slabs: "slab",
-    facades: "façade",
-    bridges: "bridge",
-    staircases: "staircase",
-  }),
-);
-const phrase = (s: string) =>
-  normalize(s)
-    .split(" ")
-    .map((v) => {
-      const word = v.replace(/^ال(?=[ء-ي]{3})/u, "");
-      return (
-        roots.get(word) ??
-        (/^[a-z]{3,}s$/.test(word) && !word.endsWith("ss")
-          ? word.slice(0, -1)
-          : word)
-      );
-    })
-    .join(" ");
-const contains = (text: string, key: string) =>
-  (" " + text + " ").includes(" " + key + " ");
-function terms(ar: string, en: string, division = false) {
-  const names = [ar, en, ...ar.split(/\s+و(?=\p{L}{3})|\s*[/،]\s*/u)];
-  // Coordinated adjectives share the final noun. Never index a bare modifier.
-  const pair = en.match(/^(\w+) (?:&|and) (\w+) (\w+)$/i);
-  if (pair && !division)
-    names.push(pair[1] + " " + pair[3], pair[2] + " " + pair[3]);
-  else if (division || en.includes("&"))
-    names.push(...en.split(/\s*(?:,|&|\/|\band\b)\s*/iu));
-  return [...new Set(names.map(phrase).filter((x) => x.length >= 3))];
-}
-function catalog() {
-  return categories().flatMap((c) => [
-    { cat: c.id, id: null, terms: terms(c.name.ar, c.name.en, true) },
-    ...choices(c.id).map((i) => ({
-      cat: c.id,
-      id: i.id,
-      terms: terms(i.ar, i.en),
-    })),
-  ]);
-}
-type Index = ReturnType<typeof catalog>;
-function classify(e: Element, index: Index) {
-  if (e.conflicting_fields?.includes("element_type")) return;
-  const context = phrase([e.element_type, e.tag_or_name].join(" "));
-  const matches = index.flatMap((entry) =>
-    entry.terms.flatMap((term) => {
-      if (!contains(context, term)) return [];
-      const source = e.field_evidence.find(
-        (f) =>
-          f.method === "written" &&
-          ["tag_or_name", "element_type"].includes(f.field) &&
-          contains(phrase(f.quote ?? ""), term),
-      );
-      if (!source) return [];
-      if (
-        /(?:^| )(?:not|non|ليس|غير|بدون) $/iu.test(
-          context.slice(0, context.indexOf(term)),
-        )
-      )
-        return [];
-      return [{ ...entry, source, term }];
-    }),
-  );
-  const specific = matches.filter(
-    (x) => !matches.some((y) => x.term !== y.term && contains(y.term, x.term)),
-  );
-  if (!specific.length || new Set(specific.map((x) => x.cat)).size !== 1)
-    return;
-  const hit = specific[0]!;
-  e.category_id = hit.cat;
-  const mark = (field: string, f: typeof hit.source) => {
-    if (
-      e.field_evidence.length < 500 &&
-      !e.field_evidence.some((x) => x.field === field)
-    )
-      e.field_evidence.push({ ...f, field });
-  };
-  mark("category_id", hit.source);
-  const items = specific.filter((x) => x.id);
-  if (new Set(items.map((x) => x.id)).size === 1) {
-    e.library_item_id = items[0]!.id;
-    mark("library_item_id", items[0]!.source);
-  }
-}
 const key = (s: string) => {
   const v = stripView(s);
   return symbols(v).length ? normalize(v).replace(/\s+(?=\d)/g, "") : phrase(v);
@@ -250,8 +142,7 @@ const editable = (e: Element) =>
     (f) => f.method === "manual" || f.method === "measured",
   );
 export function resolve(a: Analysis, observations: Element[], marks: Mark[]) {
-  const index = catalog(),
-    byTag = new Map<string, Element[]>(),
+  const byTag = new Map<string, Element[]>(),
     notes: Element[] = [];
   const register = (e: Element) => {
     if (!e.tag_or_name) return;
@@ -283,6 +174,14 @@ export function resolve(a: Analysis, observations: Element[], marks: Mark[]) {
       Number(!!y.e.floor_level) - Number(!!x.e.floor_level),
   )) {
     const name = stripView(e.tag_or_name ?? "");
+    if (
+      !archived.has(e) &&
+      !/^(?:all|typical|جميع|كافة|كل)\s/iu.test(name) &&
+      nonElement(e)
+    ) {
+      unresolved(e);
+      continue;
+    }
     if (!name) {
       // Only coalesce anonymous sightings sharing the page, anchor, type and written evidence.
       const p = e.source_references[0]!;
@@ -458,7 +357,6 @@ export function resolve(a: Analysis, observations: Element[], marks: Mark[]) {
     e.field_evidence = e.field_evidence.filter(
       (f) => !["category_id", "library_item_id"].includes(f.field),
     );
-    classify(e, index);
     if (e.field_evidence.length < 498) orientOpening(e);
   }
 }

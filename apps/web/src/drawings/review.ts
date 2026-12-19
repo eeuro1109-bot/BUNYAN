@@ -62,6 +62,10 @@ export function uncertain(e: Element) {
     present.push("geometry");
   return [
     ...new Set([
+      ...(e.classification &&
+      ["ambiguous", "unclassified"].includes(e.classification.status)
+        ? ["category_id"]
+        : []),
       ...(e.conflicting_fields ?? []),
       ...present.filter(
         (k) =>

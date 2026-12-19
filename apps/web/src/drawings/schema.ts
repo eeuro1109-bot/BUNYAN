@@ -1,3 +1,4 @@
+import { classification, inventory } from "./classification/model.ts";
 import { profile } from "./vector/model.ts";
 import { z } from "zod";
 const text = z.string().trim().min(1).max(3000);
@@ -76,6 +77,7 @@ const properties = z.record(
 );
 const element = z.strictObject({
   element_id: text,
+  classification: classification.optional(),
   category_id: maybe,
   library_item_id: maybe,
   element_type: maybe,
@@ -152,6 +154,7 @@ export const analysis = z.strictObject({
         floor: maybe,
         revision: maybe,
         unit: maybe,
+        information: inventory.optional(),
         vector: profile.optional(),
         ocr: z
           .strictObject({
@@ -274,6 +277,7 @@ export function validate(data: unknown, pages: number) {
   for (const e of a.extracted_elements) {
     if (
       ids.has(e.element_id) ||
+      e.classification?.evidence.some((f) => f.page > pages) ||
       [...e.field_evidence, ...e.source_references].some((p) => p.page > pages)
     )
       throw Error("ID / page");
