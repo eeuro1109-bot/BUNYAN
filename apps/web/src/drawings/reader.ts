@@ -209,6 +209,26 @@ export async function openFile(file: File) {
       }
     },
     close: () => void task.destroy(),
+    async vectors(page: number, signal: AbortSignal) {
+      const sheet = await doc.getPage(page);
+      try {
+        signal.throwIfAborted();
+        const [{ extractPaths }, list, visibility] = await Promise.all([
+          import("./vector/extract.ts"),
+          sheet.getOperatorList({ annotationMode: pdf.AnnotationMode.DISABLE }),
+          doc.getOptionalContentConfig(),
+        ]);
+        signal.throwIfAborted();
+        return await extractPaths(
+          list,
+          sheet.getViewport({ scale: 1 }),
+          (p) => visibility.isVisible(p),
+          signal,
+        );
+      } finally {
+        sheet.cleanup();
+      }
+    },
     async hasRaster(page: number) {
       const sheet = await doc.getPage(page);
       try {

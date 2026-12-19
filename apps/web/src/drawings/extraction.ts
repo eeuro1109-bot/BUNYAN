@@ -128,6 +128,7 @@ export async function analyzeFile(
       }
     }
     metadata.push({
+      ...(previous?.vector ? { vector: previous.vector } : {}),
       ...(previous?.ocr ? { ocr: previous.ocr } : {}),
       page,
       id: a.sheets?.find((s) => s.page === page)?.id ?? crypto.randomUUID(),

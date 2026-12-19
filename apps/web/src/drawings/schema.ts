@@ -1,3 +1,4 @@
+import { profile } from "./vector/model.ts";
 import { z } from "zod";
 const text = z.string().trim().min(1).max(3000);
 const maybe = text.nullable();
@@ -151,6 +152,7 @@ export const analysis = z.strictObject({
         floor: maybe,
         revision: maybe,
         unit: maybe,
+        vector: profile.optional(),
         ocr: z
           .strictObject({
             engine: text,

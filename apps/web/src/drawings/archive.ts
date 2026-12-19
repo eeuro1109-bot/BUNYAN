@@ -298,7 +298,13 @@ export function regionCache(row: RecordSet, signal: AbortSignal) {
         return;
       }
     },
-    async put(id: string, value: Analysis | import("./schema.ts").OCRWord[]) {
+    async put(
+      id: string,
+      value:
+        | Analysis
+        | import("./schema.ts").OCRWord[]
+        | import("./vector/model.ts").VectorPage,
+    ) {
       if (!row.hash) return;
       await write(["latest", "regions"], (tx) => {
         const q = tx.objectStore("latest").get(row.data.drawing.id);

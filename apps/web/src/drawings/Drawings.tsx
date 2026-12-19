@@ -1,3 +1,5 @@
+import VectorPanel, { vectorStatus } from "./vector/Panel.tsx";
+import { extractPages } from "./vector/engine.ts";
 import OCRPanel from "./ocr/Panel.tsx";
 import { LocalOCR } from "./ocr/provider.ts";
 import { scanOCR, reviewOCR, type Options } from "./ocr/engine.ts";
@@ -665,6 +667,30 @@ export default function Drawings({ t }: { t: Translate }) {
       if (visual) void checkProvider();
     }
   }
+  function vectorScan(all: boolean) {
+    if (!current || !reader) return;
+    void run(async () => {
+      const token = new AbortController();
+      job.current = token;
+      try {
+        const next = await extractPages(
+          current,
+          reader,
+          all ? null : page,
+          token.signal,
+          progress,
+        );
+        token.signal.throwIfAborted();
+        await commit(
+          validate(next, current.pages),
+          "PDF vector · " + (all ? "*" : page),
+          token.signal,
+        );
+      } finally {
+        progress(0);
+      }
+    });
+  }
   function startOCR(opt?: Options) {
     if (!current || !reader) return;
     void run(async () => {
@@ -1109,6 +1135,29 @@ export default function Drawings({ t }: { t: Translate }) {
               </>
             )}
           </div>
+          {reader.vectors && current && currentSheet && (
+            <VectorPanel
+              key={d.id + "/" + page + "/" + currentSheet.vector?.key}
+              row={current}
+              sheet={currentSheet}
+              point={point}
+              host={canvas.current?.parentElement ?? null}
+              region={activeRegion?.box}
+              start={vectorScan}
+              t={t}
+              locate={(p) => jump({ ...p, page })}
+              save={(meta) =>
+                void run(async () => {
+                  const next = structuredClone(data);
+                  next.sheets!.find((s) => s.page === page)!.vector = meta;
+                  await commit(
+                    validate(next, current.pages),
+                    "Vector review · " + page,
+                  );
+                })
+              }
+            />
+          )}
           {current && (
             <OCRPanel
               key={[d.id, current.version, page].join("/")}
@@ -1162,6 +1211,11 @@ export default function Drawings({ t }: { t: Translate }) {
                   <span>
                     {s.message} · {t("العناصر", "Elements")} {s.elements.length}
                   </span>
+                  {reader.vectors && (
+                    <small>
+                      {t("متجهات", "Vectors")} · {vectorStatus(s.vector, t)}
+                    </small>
+                  )}
                   {s.ocr && <small>OCR · {s.ocr.words.length}</small>}
                   {s.regions && (
                     <small>
