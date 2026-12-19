@@ -142,6 +142,17 @@ const editable = (e: Element) =>
     (f) => f.method === "manual" || f.method === "measured",
   );
 export function resolve(a: Analysis, observations: Element[], marks: Mark[]) {
+  // Matching tags identify a family, not a physical location.
+  function sameSite(v: Element, e: Element) {
+    return (
+      v.element_id === e.element_id ||
+      v.source_references.some((p) =>
+        e.source_references.some(
+          (q) => q.page === p.page && q.x === p.x && q.y === p.y,
+        ),
+      )
+    );
+  }
   const byTag = new Map<string, Element[]>(),
     notes: Element[] = [];
   const register = (e: Element) => {
@@ -229,12 +240,13 @@ export function resolve(a: Analysis, observations: Element[], marks: Mark[]) {
     }
     e.tag_or_name = ids[0] ?? name;
     const matches = (byTag.get(key(e.tag_or_name)) ?? []).filter(
-      (v) => !floor(e) || floor(v) === floor(e),
+      (v) => (!floor(e) || floor(v) === floor(e)) && sameSite(v, e),
     );
     if (!ids.length && !matches.length && !archived.has(e)) {
       // Only an exact, unique type in the same scope can anchor an untagged fact.
       const byType = a.extracted_elements.filter(
         (v) =>
+          sameSite(v, e) &&
           v.element_type &&
           phrase(v.element_type) === phrase(name) &&
           (!floor(e) || floor(e) === floor(v)),
@@ -253,8 +265,9 @@ export function resolve(a: Analysis, observations: Element[], marks: Mark[]) {
       }
     }
     if (matches.length > 1) {
-      if (archived.has(e)) a.extracted_elements.push(e);
-      else unresolved(e);
+      register(e);
+      a.extracted_elements.push(e);
+      unresolved(e);
       continue;
     }
     const dest = matches[0];
@@ -322,7 +335,6 @@ export function resolve(a: Analysis, observations: Element[], marks: Mark[]) {
     if (
       !targets.length ||
       (ids.length > 0 &&
-        !floor(note) &&
         targets.some((e) => (byTag.get(key(e.tag_or_name!))?.length ?? 0) > 1))
     ) {
       if (archived.has(note)) a.extracted_elements.push(note);

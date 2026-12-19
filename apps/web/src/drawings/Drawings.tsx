@@ -1,3 +1,8 @@
+import { SpatialPanel } from "./spatial/Panel.tsx";
+import { resolveSpatial } from "./spatial/engine.ts";
+import { currentSnapshot, type Spatial } from "./spatial/model.ts";
+import { blocked, instanceKey } from "./spatial/review.ts";
+import { spatialFor, saveSpatial } from "./archive.ts";
 import { classifyDocument } from "./classification/engine.ts";
 import { ClassificationPanel, Decision } from "./classification/Panel.tsx";
 import { information } from "./classification/information.ts";
@@ -232,6 +237,53 @@ export default function Drawings({ t }: { t: Translate }) {
     rows = data?.extracted_elements ?? [],
     group = all.filter((x) => x.session === session),
     docs = group.map((x) => x.data);
+  const [snapshot, cache] = useState<Spatial>(),
+    [spatialJob, setSpatialJob] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (session)
+      void spatialFor(session)
+        .then((s) => {
+          if (live) cache(s);
+        })
+        .catch(() => warn(problem));
+    return () => {
+      live = false;
+    };
+  }, [session, all]);
+  const prior = snapshot?.session === session ? snapshot : undefined,
+    spatial = currentSnapshot(prior, group),
+    holds = blocked(prior);
+  async function checkSpatial(ids: string[]) {
+    const saved = await spatialFor(session);
+    if (!saved) return;
+    const held = blocked(saved);
+    if (ids.some((id) => held.has(instanceKey(data!.drawing.id, id))))
+      throw Error("Review");
+  }
+  function buildSpatial(tol: number, m: number) {
+    void run(async () => {
+      const token = new AbortController();
+      job.current = token;
+      setSpatialJob(true);
+      try {
+        const result = await resolveSpatial(
+          group,
+          tol,
+          m,
+          prior,
+          token.signal,
+          progress,
+        );
+        token.signal.throwIfAborted();
+        await saveSpatial(result, prior?.revision);
+        cache(result);
+      } finally {
+        progress(0);
+        setSpatialJob(false);
+      }
+    });
+  }
   const divisionList = categories();
   const lang = t("ar", "en") as "ar" | "en";
   const problem = t(
@@ -600,6 +652,7 @@ export default function Drawings({ t }: { t: Translate }) {
   }
   function review(selected: string[], accept: boolean) {
     void run(async () => {
+      if (accept) await checkSpatial(selected);
       const next = structuredClone(data!);
       for (const e of next.extracted_elements.filter((x) =>
         selected.includes(x.element_id),
@@ -1018,7 +1071,8 @@ export default function Drawings({ t }: { t: Translate }) {
       {running > 0 && (
         <div className="planBar">
           <bdi>
-            {t("الصفحة", "Page")} {running} / {reader?.pages ?? running}
+            {t("الصفحة", "Page")} {running}{" "}
+            {!spatialJob && <>/ {reader?.pages ?? running}</>}
             {work && work.page === running && (
               <>
                 {" "}
@@ -1151,6 +1205,36 @@ export default function Drawings({ t }: { t: Translate }) {
               </>
             )}
           </div>
+          {current && currentSheet && (
+            <SpatialPanel
+              key={session}
+              rows={group}
+              file={d.id}
+              page={page}
+              host={canvas.current?.parentElement ?? null}
+              s={spatial}
+              stale={!!prior && !spatial}
+              t={t}
+              start={buildSpatial}
+              save={(fn) =>
+                void run(async () => {
+                  const next = fn();
+                  await saveSpatial(next, prior?.revision);
+                  cache(next);
+                })
+              }
+              go={(v, o) =>
+                void run(async () => {
+                  if (v.file !== d.id) {
+                    const row = group.find((r) => r.data.drawing.id === v.file);
+                    if (!row) throw Error("Scope");
+                    activate(row, await openFile(await fileFor(v.file)));
+                  }
+                  jump({ page: v.page, x: o.x, y: o.y });
+                })
+              }
+            />
+          )}
           {current && currentSheet && (
             <ClassificationPanel
               key={current.project}
@@ -1604,6 +1688,10 @@ export default function Drawings({ t }: { t: Translate }) {
                     const id = e.element_id,
                       locked = e.calculation_status === "transferred",
                       issues = conflicts(data, e, docs);
+                    if (holds.has(instanceKey(data.drawing.id, id)))
+                      issues.push(
+                        t("راجع العلاقات المكانية", "Check spatial links"),
+                      );
                     let result = null;
                     try {
                       if (!issues.length && e.review_status === "approved")
@@ -1795,6 +1883,7 @@ export default function Drawings({ t }: { t: Translate }) {
                                   data-variant="primary"
                                   onClick={() =>
                                     void run(async () => {
+                                      await checkSpatial([e.element_id]);
                                       transfer(data, e, docs);
                                       const next = structuredClone(data);
                                       next.extracted_elements[

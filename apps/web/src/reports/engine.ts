@@ -1,3 +1,6 @@
+import { currentSnapshot, type Spatial } from "../drawings/spatial/model.ts";
+import { title, state } from "../drawings/spatial/review.ts";
+import { indexes } from "../drawings/spatial/engine.ts";
 import { caption, targetName } from "../drawings/classification/labels.ts";
 import { issueLabel, label } from "../drawings/labels.ts";
 import { statusText, pageDetails } from "../drawings/status.ts";
@@ -24,6 +27,7 @@ export function report(
   project: boolean,
   session: string,
   sessionRecords: RecordSet[],
+  saved?: Spatial,
 ): Sheet[] {
   const latest = new Map<string, RecordSet>();
   for (const v of versions)
@@ -231,6 +235,55 @@ export function report(
       statusText(e.review_status, t),
     ]),
   );
+  const spatial = currentSnapshot(saved, [...scope.values()]);
+  if (spatial) {
+    const { instances, occurrences, views } = indexes(spatial);
+    const describePoint = (id: string) => {
+      const o = occurrences.get(id),
+        v = o && views.get(o.view),
+        e = o && instances.get(o.instance);
+      return v && e && latest.has(v.file)
+        ? [
+            v.number ?? latest.get(v.file)!.data.drawing.file_name,
+            v.page,
+            v.revision,
+            e.tag,
+          ]
+            .filter((x) => x != null)
+            .join(" · ")
+        : null;
+    };
+    add(
+      t("العلاقات المكانية", "Spatial links"),
+      [
+        tag,
+        t("العلاقة", "Relation"),
+        t("الموضع المرتبط", "Linked location"),
+        source,
+        t("الدليل", "Evidence"),
+        status,
+        t("المراجعة", "Review"),
+      ],
+      spatial.links.flatMap((r) => {
+        const a = describePoint(r.from),
+          b = r.to ? describePoint(r.to) : null;
+        if (!a || (r.to && !b) || r.review === "rejected") return [];
+        return [
+          [
+            a,
+            title(r.kind, t),
+            b,
+            r.proof.source,
+            [r.proof.text, r.proof.written, r.proof.measured]
+              .filter((x) => x != null)
+              .join(" · "),
+            state(r, t) + (r.conflict ? " ⚠" : ""),
+            r.note,
+          ],
+        ];
+      }),
+    );
+  }
   add(
     t("التصنيف الهندسي", "Engineering classification"),
     [

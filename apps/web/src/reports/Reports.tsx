@@ -1,3 +1,5 @@
+import { spatialFor } from "../drawings/archive.ts";
+import type { Spatial } from "../drawings/spatial/model.ts";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { boq } from "../boq/store.ts";
 import { download, workbook } from "../boq/export.ts";
@@ -69,6 +71,19 @@ export default function Reports({ t }: { t: Translate }) {
   useEffect(() => {
     edit(localStorage.getItem(key) ?? "");
   }, [key, archive]);
+  const [spatial, setSpatial] = useState<Spatial>();
+  useEffect(() => {
+    let live = true;
+    if (session)
+      void spatialFor(session)
+        .then((v) => {
+          if (live) setSpatial(v);
+        })
+        .catch(() => warn(true));
+    return () => {
+      live = false;
+    };
+  }, [session, archive]);
   const ready = !!archive && (mode === "project" || !!filtered?.length);
   const sheets = ready
     ? report(
@@ -78,6 +93,7 @@ export default function Reports({ t }: { t: Translate }) {
         mode === "project",
         session,
         archive!.filter((r) => r.session === session),
+        spatial,
       )
     : [];
   return (

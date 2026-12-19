@@ -5,10 +5,10 @@ const dot = (a: P, b: P) => a[0] * b[0] + a[1] * b[1];
 const cross = (a: P, b: P) => a[0] * b[1] - a[1] * b[0];
 const eps = 1e-7;
 type Edge = [P, P];
-function edges(p: P[]): Edge[] {
+export function edges(p: P[]): Edge[] {
   return p.slice(1).map((b, i) => [p[i]!, b]);
 }
-function relation([a, b]: Edge, [c, d]: Edge, tol: number) {
+export function relation([a, b]: Edge, [c, d]: Edge, tol: number) {
   const u = sub(b, a),
     v = sub(d, c),
     w = sub(c, a),
@@ -39,7 +39,7 @@ function relation([a, b]: Edge, [c, d]: Edge, tol: number) {
     return "intersection";
   if (gap <= tol) return "gap";
 }
-function contains(p: P[], [x, y]: P) {
+export function contains(p: P[], [x, y]: P) {
   let inside = false;
   for (let i = 1; i < p.length; i++) {
     const [x1, y1] = p[i - 1]!,

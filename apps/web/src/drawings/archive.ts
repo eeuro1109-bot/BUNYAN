@@ -1,3 +1,4 @@
+import { snapshot, prune, type Spatial } from "./spatial/model.ts";
 import { validate, type Analysis } from "./schema.ts";
 import { boq } from "../boq/store.ts";
 const project = boq.projectId,
@@ -220,6 +221,21 @@ export async function persist(
             tx.abort();
         };
       }
+      if (clear || files.length) {
+        const store = tx.objectStore("regions"),
+          key = spatialKey(session);
+        if (clear) store.delete(key);
+        else {
+          const q = store.get(key);
+          q.onsuccess = () => {
+            const parsed = snapshot.safeParse(q.result);
+            if (parsed.success) {
+              prune(parsed.data, files);
+              store.put(parsed.data, key);
+            }
+          };
+        }
+      }
       for (const row of drop) {
         const id = row.data.drawing.id,
           prior = latest.get(id);
@@ -249,6 +265,20 @@ export async function persist(
               (r.session ?? id) !== session
             )
               tx.abort();
+          };
+        }
+        // Approval and posting do not move anchors or change drawing evidence.
+        if (!file && /^(Approved|BOQ) · /u.test(entry.event)) {
+          const store = tx.objectStore("regions"),
+            key = spatialKey(session),
+            q = store.get(key);
+          q.onsuccess = () => {
+            const saved = q.result as Spatial | undefined;
+            const f = saved?.files.find((x) => x.id === id);
+            if (saved && f && f.version === entry.version - 1) {
+              f.version = entry.version;
+              store.put(saved, key);
+            }
           };
         }
         latest.put(entry, id);
@@ -325,4 +355,38 @@ export function regionCache(row: RecordSet, signal: AbortSignal) {
       });
     },
   };
+}
+
+const spatialKey = (session: string) => [project, "spatial-v1", session];
+export async function spatialFor(session: string) {
+  const value = await read<unknown>("regions", spatialKey(session));
+  if (value === undefined) return;
+  const s = snapshot.parse(value);
+  if (s.project !== project || s.session !== session) throw Error("Scope");
+  return s;
+}
+export async function saveSpatial(s: Spatial, previous?: string) {
+  if (s.project !== project || !s.files.length) throw Error("Scope");
+  const value = snapshot.parse(s);
+  await write(["latest", "regions"], (tx) => {
+    const store = tx.objectStore("regions"),
+      key = spatialKey(s.session),
+      q = store.get(key);
+    q.onsuccess = () => {
+      if (q.result?.revision !== previous) tx.abort();
+      else store.put(value, key);
+    };
+    for (const file of s.files) {
+      const f = tx.objectStore("latest").get(file.id);
+      f.onsuccess = () => {
+        if (
+          f.result?.project !== project ||
+          f.result.session !== s.session ||
+          file.version !== f.result.version
+        )
+          tx.abort();
+      };
+    }
+  });
+  notify();
 }
