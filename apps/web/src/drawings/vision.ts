@@ -286,3 +286,27 @@ export async function knowledgeAccess(
     })
     .parse(await r.json());
 }
+
+export async function validationRequest(
+  project: string,
+  session: string,
+  pass: string,
+  payload: unknown,
+) {
+  const response = await fetch(endpoint + "/validation", {
+    method: "POST",
+    headers: {
+      ...headers(project, pass),
+      "X-Knowledge-Session": session,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+    credentials: "omit",
+    redirect: "error",
+    referrerPolicy: "no-referrer",
+    cache: "no-store",
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!response.ok) throw Error("Validation " + response.status);
+  return response.json() as Promise<unknown>;
+}

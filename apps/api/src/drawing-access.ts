@@ -38,7 +38,13 @@ export function settings(env: NodeJS.ProcessEnv) {
     origin,
     key,
     port,
-    acl: acl as { user: string; project: string; sessions: string[] }[],
+    validationDB: env.DRAWING_VALIDATION_DB ?? "",
+    acl: acl as {
+      user: string;
+      project: string;
+      sessions: string[];
+      validate?: boolean;
+    }[],
   };
 }
 type Config = ReturnType<typeof settings>;

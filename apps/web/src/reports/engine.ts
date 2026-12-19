@@ -1,3 +1,6 @@
+import { contexts, evaluate } from "../drawings/validation/engine.ts";
+import { ruleName, severity, phase } from "../drawings/validation/Center.tsx";
+import { instanceKey } from "../drawings/spatial/review.ts";
 import { currentSnapshot, type Spatial } from "../drawings/spatial/model.ts";
 import { title, state } from "../drawings/spatial/review.ts";
 import { indexes } from "../drawings/spatial/engine.ts";
@@ -42,6 +45,7 @@ export function report(
     if ((scope.get(r.data.drawing.id)?.version ?? 0) < r.version)
       scope.set(r.data.drawing.id, r);
   const sessionDocs = [...scope.values()].map((r) => r.data);
+  const validation = contexts([...scope.values()], saved, boq.getBOQItems());
   const rows = boq.getCategoryTotals().flatMap((g) =>
     g.items
       .filter((r) => {
@@ -235,6 +239,70 @@ export function report(
       statusText(e.review_status, t),
     ]),
   );
+  add(
+    t("التحقق الهندسي", "Engineering validation"),
+    [
+      sheet,
+      tag,
+      t("المسار", "Workflow"),
+      t("اكتمال المدخلات", "Complete inputs"),
+      t("جاهزية الحساب", "Calculation ready"),
+      t("القاعدة", "Rule"),
+      t("الإصدار", "Version"),
+      status,
+      source,
+      t("الدليل", "Evidence"),
+    ],
+    elements.flatMap(({ a, e, name }): Cell[][] => {
+      const ctx = validation.get(instanceKey(a.drawing.id, e.element_id));
+      if (!ctx) return [];
+      const v = evaluate(ctx);
+      return v.findings.map((f) => [
+        name,
+        e.tag_or_name,
+        phase(v.phase, t),
+        v.complete ? t("نعم", "Yes") : t("لا", "No"),
+        v.ready ? t("نعم", "Yes") : t("لا", "No"),
+        f.id + " · " + ruleName(f.id, t),
+        f.version,
+        severity(f.status, t),
+        f.source,
+        f.detail,
+      ]);
+    }),
+  );
+  const visited = new Set<string>();
+  add(
+    t("سجل التحقق", "Validation history"),
+    [
+      sheet,
+      tag,
+      t("التاريخ", "Date"),
+      t("المراجع", "Reviewer"),
+      t("القرار", "Decision"),
+      t("نتائج القواعد", "Rule outcomes"),
+    ],
+    versions.flatMap((r) =>
+      Object.entries(r.validation ?? {}).flatMap(([id, x]): Cell[][] => {
+        const k = JSON.stringify([r.data.drawing.id, id, x.at, x.action]);
+        if (visited.has(k)) return [];
+        visited.add(k);
+        return [
+          [
+            r.data.drawing.file_name,
+            r.data.extracted_elements.find((e) => e.element_id === id)
+              ?.tag_or_name ?? null,
+            x.at,
+            x.receipt?.user ?? t("محلي غير موثق", "Unverified local"),
+            x.action,
+            x.findings
+              .map((f) => f.id + " v" + f.version + " " + severity(f.status, t))
+              .join(" · "),
+          ],
+        ];
+      }),
+    ),
+  );
   const spatial = currentSnapshot(saved, [...scope.values()]);
   if (spatial) {
     const { instances, occurrences, views } = indexes(spatial);
@@ -427,7 +495,9 @@ export function report(
     elements.flatMap(({ a, name, e, issues }): Cell[][] => {
       if (e.review_status !== "approved" || issues.length) return [];
       try {
-        const q = calculate(a, e);
+        const q = calculate(
+          validation.get(instanceKey(a.drawing.id, e.element_id))!,
+        );
         return q
           ? [
               [
@@ -559,7 +629,10 @@ export function report(
     elements.flatMap(({ a, e, name, issues }): Cell[][] => {
       if (issues.length || e.review_status !== "approved") return [];
       try {
-        return (calculate(a, e)?.materials ?? []).map((m) => [
+        return (
+          calculate(validation.get(instanceKey(a.drawing.id, e.element_id))!)
+            ?.materials ?? []
+        ).map((m) => [
           name,
           e.tag_or_name,
           m.name,

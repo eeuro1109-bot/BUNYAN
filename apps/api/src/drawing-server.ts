@@ -156,7 +156,9 @@ export function server(
       };
       const health = req.url === "/api/drawings/health";
       const access = req.url === "/api/drawings/knowledge/access";
-      if (!access && !health && req.url !== "/api/drawings") return finish(404);
+      const validation = req.url === "/api/drawings/validation";
+      if (!validation && !access && !health && req.url !== "/api/drawings")
+        return finish(404);
       if (req.headers.origin !== config.origin) return finish(403);
       res.setHeader("Vary", "Origin");
       res.setHeader("Access-Control-Allow-Origin", config.origin);
@@ -177,6 +179,35 @@ export function server(
       if (!subject) return finish(401);
       if (req.headers["x-drawing-project"] !== subject.project)
         return finish(403);
+      if (validation) {
+        const session = req.headers["x-knowledge-session"];
+        if (
+          typeof session !== "string" ||
+          !config.acl.some(
+            (x) =>
+              x.validate === true &&
+              x.user === subject.user &&
+              encodeURIComponent(x.project) === subject.project &&
+              x.sessions.includes(session),
+          )
+        )
+          return finish(403);
+        if (!config.validationDB) return finish(503);
+        if (!check(subject.user) || busy >= options.concurrency)
+          return finish(429);
+        busy++;
+        try {
+          const { authorize } = await import("./drawing-validation.ts");
+          return finish(
+            200,
+            await authorize(req, subject, session, config.validationDB),
+          );
+        } catch {
+          return finish(422);
+        } finally {
+          busy--;
+        }
+      }
       if (access) {
         if (!check(subject.user)) return finish(429);
         const session = req.headers["x-knowledge-session"];

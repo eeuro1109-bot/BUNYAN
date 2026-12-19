@@ -1,3 +1,4 @@
+import { earthRoutes } from "./earth-routes.ts";
 import {
   LayoutGrid,
   FolderKanban,
@@ -22,74 +23,7 @@ export const routes = [
     label: ["الأعمال الخرسانية", "Concrete works"],
     icon: Boxes,
   },
-  {
-    path: "/takeoff/compaction",
-    label: [
-      "حدل التربة والانتفاخ والانكماش",
-      "Soil compaction, swell & shrinkage",
-    ],
-    icon: Calculator,
-  },
-  {
-    path: "/takeoff/grading",
-    label: ["تسوية الموقع والقطع والردم", "Site grading & cut and fill"],
-    icon: Calculator,
-  },
-  {
-    path: "/takeoff/subbase",
-    label: ["الردم بالسبيس والحصى", "Subbase & gravel filling"],
-    icon: Calculator,
-  },
-  {
-    path: "/takeoff/imported",
-    label: ["الردم بالتربة المستوردة", "Imported fill"],
-    icon: Calculator,
-  },
-  {
-    path: "/takeoff/underfloor",
-    label: ["الردم تحت الأرضيات", "Underfloor backfilling"],
-    icon: Calculator,
-  },
-  {
-    path: "/takeoff/backfill",
-    label: ["الردم حول الأسس", "Foundation backfilling"],
-    icon: Calculator,
-  },
-  {
-    path: "/takeoff/rock",
-    label: ["الحفريات الصخرية", "Rock excavation"],
-    icon: Calculator,
-  },
-  {
-    path: "/takeoff/bulk",
-    label: ["الحفريات العامة والكتلية", "General & bulk excavation"],
-    icon: Calculator,
-  },
-  {
-    path: "/takeoff/trench",
-    label: ["حفريات الخنادق والأنابيب", "Trench & pipeline excavation"],
-    icon: Calculator,
-  },
-  {
-    path: "/takeoff/raft",
-    label: ["حفريات الأسس الحصيرية", "Raft foundation excavation"],
-    icon: Calculator,
-  },
-  {
-    path: "/takeoff/strip",
-    label: ["حفريات الأسس الشريطية", "Strip footing excavation"],
-    icon: Calculator,
-  },
-  {
-    path: "/takeoff/footings",
-    label: ["حفريات الأسس المنفصلة", "Isolated footing excavation"],
-    icon: Calculator,
-  },
-  {
-    path: "/takeoff/topsoil",
-    label: ["إزالة التربة السطحية", "Topsoil stripping"],
-    icon: Calculator,
-  },
+  ...earthRoutes.map((r) => ({ ...r, icon: Calculator })),
   { path: "/", label: ["لوحة التحكم", "Dashboard"], icon: LayoutGrid },
   { path: "/projects", label: ["المشاريع", "Projects"], icon: FolderKanban },
   {

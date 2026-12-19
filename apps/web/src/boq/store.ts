@@ -73,7 +73,7 @@ export type NewEntry = Omit<
 const now = () => new Date().toISOString();
 const zero = () => new D(0);
 const str = (x: Decimal) => x.toFixed();
-function derive(raw: unknown) {
+export function derive(raw: unknown) {
   const x = schema.parse(raw);
   const net = new D(x.gross).minus(x.deductions);
   if (
@@ -298,6 +298,22 @@ export function createBOQ(
       ids: string[] = [],
       events: string[] = [];
     for (const item of Array.isArray(data) ? data : [data]) {
+      if (item.calculatorId === "drawing") {
+        const proof = JSON.parse(item.inputs ?? "");
+        if (
+          proof.validation?.action !== "post" ||
+          !proof.validation.ids?.includes(item.elementId) ||
+          proof.validation.file !== proof.drawing?.id ||
+          proof.validation.session !== proof.session ||
+          proof.element?.review_status !== "approved" ||
+          list.some(
+            (r) =>
+              r.calculatorId === "drawing" &&
+              (r.elementId === item.elementId || r.recordId === item.recordId),
+          )
+        )
+          throw Error("Drawing validation required");
+      }
       const k = sourceKey(item),
         idx = k ? list.findIndex((x) => sourceKey(x) === k) : -1;
       const prev = list[idx],
@@ -340,6 +356,24 @@ export function createBOQ(
         created: old.created,
         modified: now(),
       };
+      if (old.calculatorId === "drawing" || x.calculatorId === "drawing") {
+        for (const k of [
+          "elementId",
+          "calculatorId",
+          "recordId",
+          "categoryId",
+          "libraryItemId",
+          "inputs",
+          "gross",
+          "deductions",
+          "unit",
+          "waste",
+          "materials",
+          "snapshot",
+        ] as const)
+          if (JSON.stringify(old[k]) !== JSON.stringify(x[k]))
+            throw Error("Revalidate drawing");
+      }
       if (patch.reference !== undefined && patch.reference !== old.reference)
         x.status = patch.reference ? "review" : "unavailable";
       if (patch.payable !== undefined && patch.payable !== null) {
@@ -373,7 +407,8 @@ export function createBOQ(
   }
   function duplicateBOQItem(id: string) {
     const row = rows.find((x) => x.id === id);
-    if (!row) throw Error("Unknown item");
+    if (!row || row.calculatorId === "drawing")
+      throw Error("Unknown or protected item");
     return addBOQItem({
       ...row,
       source: "copy",

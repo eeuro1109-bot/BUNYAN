@@ -954,7 +954,10 @@ export default function Boq({
                         >
                           ↓
                         </button>
-                        <button onClick={() => boq.duplicateBOQItem(x.id)}>
+                        <button
+                          disabled={x.calculatorId === "drawing"}
+                          onClick={() => boq.duplicateBOQItem(x.id)}
+                        >
                           {t("تكرار", "Copy")}
                         </button>
                         <button onClick={() => boq.removeBOQItem(x.id)}>

@@ -75,7 +75,7 @@ const properties = z.record(
   z.string().regex(/^(?!constructor$|prototype$)[a-zA-Z][a-zA-Z0-9_]{0,60}$/),
   z.union([text, z.number(), z.boolean(), z.null()]),
 );
-const element = z.strictObject({
+export const element = z.strictObject({
   element_id: text,
   classification: classification.optional(),
   category_id: maybe,

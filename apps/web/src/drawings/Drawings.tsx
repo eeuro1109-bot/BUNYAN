@@ -1,3 +1,8 @@
+import { Center } from "./validation/Center.tsx";
+import { registry } from "./validation/registry.ts";
+import { contexts, evaluate } from "./validation/engine.ts";
+import { authorize, type Journal } from "./validation/gate.ts";
+import { useMemo, useSyncExternalStore } from "react";
 import { KnowledgePanel } from "./knowledge/Panel.tsx";
 import { SpatialPanel } from "./spatial/Panel.tsx";
 import { resolveSpatial } from "./spatial/engine.ts";
@@ -55,7 +60,7 @@ import {
   calculationMissing,
   conflicts,
   calculate,
-  transfer,
+  calculatorFor,
   categories,
   choices,
   checkLinks,
@@ -256,6 +261,30 @@ export default function Drawings({ t }: { t: Translate }) {
   const prior = snapshot?.session === session ? snapshot : undefined,
     spatial = currentSnapshot(prior, group),
     holds = blocked(prior);
+  const boqRevision = useSyncExternalStore(boq.subscribe, boq.revision);
+  const rulesVersion = useSyncExternalStore(
+    registry.subscribe,
+    registry.revision,
+  );
+  const previousValidation = useRef<ReturnType<typeof contexts> | undefined>(
+    undefined,
+  );
+  const validation = useMemo(
+    () => contexts(group, prior, boq.getBOQItems(), previousValidation.current),
+    [all, session, prior, boqRevision, rulesVersion],
+  );
+  useEffect(() => {
+    previousValidation.current = validation;
+  }, [validation]);
+  const consent = () =>
+    confirm(
+      t(
+        "إرسال بيانات العناصر والأدلة والعلاقات لهذه الجلسة إلى خادم التحقق المخوّل دون ملفات المخططات الأصلية؟",
+        "Send session elements, evidence and links to the authorised validation server without original files?",
+      ) +
+        " " +
+        apiOrigin,
+    );
   async function checkSpatial(ids: string[]) {
     const saved = await spatialFor(session);
     if (!saved) return;
@@ -301,29 +330,36 @@ export default function Drawings({ t }: { t: Translate }) {
       if (e instanceof DOMException && e.name === "AbortError") return;
       const reason = e instanceof Error ? e.message : "";
       warn(
-        reason === "OCR"
+        reason.startsWith("Validation")
           ? t(
-              "لا توجد نصوص قابلة للاستخراج. استخدم OCR المحلي أو الإدخال اليدوي أو مزود الرؤية.",
-              "No text layer. Use local OCR, manual entry or vision.",
-            )
-          : reason === "Review"
+              "تعذر إقرار الطلب على الخادم. تحقق من الصلاحية وإصدار الاعتماد وسجل الترحيل.",
+              "Validation server declined the request. Check permissions, approval and posting history.",
+            ) +
+              " " +
+              reason
+          : reason === "OCR"
             ? t(
-                "راجع الحقول الناقصة والأدلة والتكرارات في سجل العناصر.",
-                "Resolve missing fields, uncertain evidence and duplicates in the register.",
+                "لا توجد نصوص قابلة للاستخراج. استخدم OCR المحلي أو الإدخال اليدوي أو مزود الرؤية.",
+                "No text layer. Use local OCR, manual entry or vision.",
               )
-            : reason === "429"
+            : reason === "Review"
               ? t(
-                  "بلغت حد الاستخدام. أعد المحاولة بعد دقيقة.",
-                  "Usage limit reached. Retry in a minute.",
+                  "راجع الحقول الناقصة والأدلة والتكرارات في سجل العناصر.",
+                  "Resolve missing fields, uncertain evidence and duplicates in the register.",
                 )
-              : ["503", "502", "403", "404", "405"].includes(reason)
+              : reason === "429"
                 ? t(
-                    "مزود التحليل البصري غير متاح. يمكنك متابعة المراجعة المحلية.",
-                    "Vision provider unavailable. Local review remains available.",
+                    "بلغت حد الاستخدام. أعد المحاولة بعد دقيقة.",
+                    "Usage limit reached. Retry in a minute.",
                   )
-                : problem +
-                  " " +
-                  (/^[\w /,.]{1,40}$/.test(reason) ? reason : ""),
+                : ["503", "502", "403", "404", "405"].includes(reason)
+                  ? t(
+                      "مزود التحليل البصري غير متاح. يمكنك متابعة المراجعة المحلية.",
+                      "Vision provider unavailable. Local review remains available.",
+                    )
+                  : problem +
+                    " " +
+                    (/^[\w /,.]{1,40}$/.test(reason) ? reason : ""),
       );
     } finally {
       wait(false);
@@ -556,7 +592,12 @@ export default function Drawings({ t }: { t: Translate }) {
       if (useVision) void checkProvider();
     }
   }
-  async function commit(next: Analysis, event: string, signal?: AbortSignal) {
+  async function commit(
+    next: Analysis,
+    event: string,
+    signal?: AbortSignal,
+    journal?: Journal,
+  ) {
     next = structuredClone(next);
     if (!/^(Approved|Rejected|BOQ)/.test(event)) {
       await classifyDocument(
@@ -626,7 +667,33 @@ export default function Drawings({ t }: { t: Translate }) {
         ...(next.page_index ?? []).filter((p) => p.page !== page),
         { page, marks, table_candidates: pageIndex(marks) },
       ];
-    const entry = await save(next, current!.pages, event, current!, signal);
+    if (event.startsWith("Edit · ")) {
+      const id = event.slice(7);
+      const c = contexts(
+        group.map((r) =>
+          r.data.drawing.id === next.drawing.id ? { ...r, data: next } : r,
+        ),
+        prior,
+        boq.getBOQItems(),
+      ).get(instanceKey(next.drawing.id, id));
+      if (c)
+        journal = {
+          [id]: {
+            actor: "local",
+            at: new Date().toISOString(),
+            action: "edit",
+            findings: evaluate(c).findings,
+          },
+        };
+    }
+    const entry = await save(
+      next,
+      current!.pages,
+      event,
+      current!,
+      signal,
+      journal,
+    );
     select(entry);
     list([
       entry,
@@ -662,23 +729,51 @@ export default function Drawings({ t }: { t: Translate }) {
         if (e.calculation_status === "transferred") throw Error("BOQ");
         e.review_status = accept ? "approved" : "rejected";
         e.calculation_status = "pending";
-        if (accept) {
-          if (
-            conflicts(next, e, docs).length ||
-            missing(e).length ||
-            uncertain(e).length
-          )
-            throw Error("Review");
-          e.calculation_status = calculationMissing(e).length
-            ? "awaiting_inputs"
-            : calculate(next, e)
-              ? "calculated"
-              : "awaiting_calculator";
-        }
       }
+      const batch = group.map((r) =>
+        r.data.drawing.id === next.drawing.id ? { ...r, data: next } : r,
+      );
+      const evaluated = contexts(
+        batch,
+        await spatialFor(session),
+        boq.getBOQItems(),
+      );
+      const journal: Journal = Object.create(null);
+      for (const id of selected) {
+        const c = evaluated.get(instanceKey(next.drawing.id, id))!;
+        const assessment = evaluate(c);
+        if (accept) {
+          if (!assessment.canApprove) throw Error("Review");
+          c.e.calculation_status = !calculatorFor(c.e)
+            ? "awaiting_calculator"
+            : assessment.ready
+              ? "calculated"
+              : "awaiting_inputs";
+        } else
+          journal[id] = {
+            at: new Date().toISOString(),
+            actor: "local",
+            action: "reject",
+            findings: assessment.findings,
+          };
+      }
+      if (accept)
+        Object.assign(
+          journal,
+          await authorize(
+            batch,
+            current!,
+            selected,
+            "approve",
+            pass.current?.value.trim() ?? "",
+            consent,
+          ),
+        );
       await commit(
         next,
         (accept ? "Approved" : "Rejected") + " · " + selected.join(", "),
+        undefined,
+        journal,
       );
     });
   }
@@ -1209,6 +1304,22 @@ export default function Drawings({ t }: { t: Translate }) {
             )}
           </div>
           {current && (
+            <Center
+              t={t}
+              rows={group}
+              contexts={validation}
+              locate={(file, p) =>
+                void run(async () => {
+                  const row = group.find((r) => r.data.drawing.id === file);
+                  if (!row || p.page > row.pages) throw Error("Scope");
+                  if (file !== d.id)
+                    activate(row, await openFile(await fileFor(file)));
+                  jump(p);
+                })
+              }
+            />
+          )}
+          {current && (
             <KnowledgePanel
               key={JSON.stringify([session, accessEpoch])}
               t={t}
@@ -1716,7 +1827,9 @@ export default function Drawings({ t }: { t: Translate }) {
                     let result = null;
                     try {
                       if (!issues.length && e.review_status === "approved")
-                        result = calculate(data, e);
+                        result = calculate(
+                          validation.get(instanceKey(d.id, id))!,
+                        );
                     } catch {}
                     return (
                       <tr key={id} id={"row-" + id}>
@@ -1898,6 +2011,23 @@ export default function Drawings({ t }: { t: Translate }) {
                               <button onClick={() => review([id], false)}>
                                 {t("رفض", "Reject")}
                               </button>
+                              {current?.validation?.[id]?.action ===
+                                "queued" && (
+                                <a href="#/reports">
+                                  {t(
+                                    "طلب معلّق خارج BOQ · عرض الحصر",
+                                    "Pending outside BOQ · View takeoff",
+                                  )}
+                                </a>
+                              )}
+                              {result && !apiOrigin && (
+                                <small>
+                                  {t(
+                                    "الخادم غير مهيأ. يُحفظ الطلب محلياً دون ترحيل.",
+                                    "No server. Request saved locally without posting.",
+                                  )}
+                                </small>
+                              )}
                               {result && (
                                 <button
                                   disabled={!!issues.length}
@@ -1905,12 +2035,27 @@ export default function Drawings({ t }: { t: Translate }) {
                                   onClick={() =>
                                     void run(async () => {
                                       await checkSpatial([e.element_id]);
-                                      transfer(data, e, docs);
+                                      const journal = await authorize(
+                                        group,
+                                        current!,
+                                        [id],
+                                        "post",
+                                        pass.current?.value.trim() ?? "",
+                                        consent,
+                                      );
                                       const next = structuredClone(data);
-                                      next.extracted_elements[
-                                        i
-                                      ]!.calculation_status = "transferred";
-                                      await commit(next, "BOQ · " + id);
+                                      if (journal[id]?.receipt)
+                                        next.extracted_elements[
+                                          i
+                                        ]!.calculation_status = "transferred";
+                                      await commit(
+                                        next,
+                                        (journal[id]?.receipt
+                                          ? "BOQ · "
+                                          : "BOQ queued · ") + id,
+                                        undefined,
+                                        journal,
+                                      );
                                     })
                                   }
                                 >

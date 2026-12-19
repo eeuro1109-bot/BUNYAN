@@ -1,3 +1,4 @@
+import type { Journal } from "./validation/gate.ts";
 import { snapshot, prune, type Spatial } from "./spatial/model.ts";
 import { validate, type Analysis } from "./schema.ts";
 import { boq } from "../boq/store.ts";
@@ -13,6 +14,7 @@ export type Session = {
   name: string;
 };
 export type RecordSet = {
+  validation?: Journal;
   data: Analysis;
   pages: number;
   version: number;
@@ -268,7 +270,7 @@ export async function persist(
           };
         }
         // Approval and posting do not move anchors or change drawing evidence.
-        if (!file && /^(Approved|BOQ) · /u.test(entry.event)) {
+        if (!file && /^(Approved|BOQ|BOQ queued) · /u.test(entry.event)) {
           const store = tx.objectStore("regions"),
             key = spatialKey(session),
             q = store.get(key);
@@ -295,9 +297,11 @@ export async function save(
   event: string,
   prior: RecordSet,
   signal?: AbortSignal,
+  validation?: Journal,
 ) {
   const record = {
     ...prior,
+    validation: { ...prior.validation, ...validation },
     data: validate(data, pages),
     pages,
     event,

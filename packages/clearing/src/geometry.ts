@@ -79,7 +79,7 @@ function shoelace(r: Pair[]) {
     .abs()
     .div(2);
 }
-function validate(r: Pair[]) {
+export function validatePolygon(r: Pair[]) {
   const same = (a: Pair, b: Pair) => a[0] === b[0] && a[1] === b[1];
   if (r.length > 1 && same(r[0]!, r.at(-1)!)) r.pop();
   check(
@@ -155,7 +155,7 @@ export function area(r: Row) {
           return value;
         }) as Pair,
     );
-    validate(ring);
+    validatePolygon(ring);
     const A = shoelace(ring);
     check(A.gt(0), "مضلع صفري", "Zero polygon");
     return result(
