@@ -390,3 +390,46 @@ export async function saveSpatial(s: Spatial, previous?: string) {
   });
   notify();
 }
+
+// Read only revision metadata for one selected file, newest first.
+export async function changes(row: RecordSet, limit: number) {
+  if (row.project !== project) throw Error("Scope");
+  const conn = await db();
+  try {
+    const file = row.data.drawing.id;
+    const log: Pick<RecordSet, "at" | "event" | "version" | "edition">[] = [];
+    await new Promise<void>((resolve, reject) => {
+      const q = conn
+        .transaction("versions")
+        .objectStore("versions")
+        .openCursor(
+          IDBKeyRange.bound([file, 0], [file, row.version], false, true),
+          "prev",
+        );
+      q.onerror = () => reject(q.error);
+      q.onsuccess = () => {
+        const c = q.result;
+        if (!c || log.length >= limit) {
+          resolve();
+          return;
+        }
+        const v: RecordSet = c.value;
+        if (
+          (v.project ?? "workspace") === project &&
+          (v.session ?? file) === row.session &&
+          v.data.drawing.id === file
+        )
+          log.push({
+            at: v.at,
+            event: v.event,
+            version: v.version,
+            edition: v.edition ?? 1,
+          });
+        c.continue();
+      };
+    });
+    return log;
+  } finally {
+    conn.close();
+  }
+}

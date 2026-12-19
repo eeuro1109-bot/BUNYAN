@@ -21,7 +21,25 @@ export function settings(env: NodeJS.ProcessEnv) {
   const port = Number(env.DRAWING_PORT ?? 8787);
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw Error("Invalid DRAWING_PORT");
-  return { origin, key, port };
+  const acl: unknown = JSON.parse(env.DRAWING_KNOWLEDGE_ACL ?? "[]");
+  if (
+    !Array.isArray(acl) ||
+    acl.some(
+      (x) =>
+        !x ||
+        !valid(x.user) ||
+        !valid(x.project) ||
+        !Array.isArray(x.sessions) ||
+        !x.sessions.every(valid),
+    )
+  )
+    throw Error("Invalid knowledge permissions");
+  return {
+    origin,
+    key,
+    port,
+    acl: acl as { user: string; project: string; sessions: string[] }[],
+  };
 }
 type Config = ReturnType<typeof settings>;
 function sign(payload: string, config: Config) {
@@ -72,6 +90,7 @@ export function authenticate(config: Config, authorization?: string) {
       valid(claims.project)
     )
       return {
+        expires: Number(claims.expires),
         admin: claims.admin === true,
         user: String(claims.user),
         project: encodeURIComponent(claims.project),

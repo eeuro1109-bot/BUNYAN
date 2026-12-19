@@ -1,3 +1,4 @@
+import { KnowledgePanel } from "./knowledge/Panel.tsx";
 import { SpatialPanel } from "./spatial/Panel.tsx";
 import { resolveSpatial } from "./spatial/engine.ts";
 import { currentSnapshot, type Spatial } from "./spatial/model.ts";
@@ -88,6 +89,7 @@ export default function Drawings({ t }: { t: Translate }) {
     [running, progress] = useState(0),
     [provider, status] = useState<Health | null>(null),
     [useVision, enableVision] = useState(false);
+  const [accessEpoch, invalidate] = useState(0);
   const pass = useRef<HTMLInputElement>(null),
     checkId = useRef(0);
   const [dpi, setDpi] = useState(180),
@@ -947,6 +949,7 @@ export default function Drawings({ t }: { t: Translate }) {
                 disabled={busy}
                 maxLength={2100}
                 onChange={() => {
+                  invalidate((x) => x + 1);
                   ++checkId.current;
                   selectedTarget.current = "";
                   measure([]);
@@ -1205,6 +1208,24 @@ export default function Drawings({ t }: { t: Translate }) {
               </>
             )}
           </div>
+          {current && (
+            <KnowledgePanel
+              key={JSON.stringify([session, accessEpoch])}
+              t={t}
+              rows={group}
+              spatial={prior}
+              credential={() => pass.current?.value.trim() ?? ""}
+              locate={(file, p) =>
+                void run(async () => {
+                  const row = group.find((x) => x.data.drawing.id === file);
+                  if (!row || p.page > row.pages) throw Error("Scope");
+                  if (file !== d.id)
+                    activate(row, await openFile(await fileFor(file)));
+                  jump(p);
+                })
+              }
+            />
+          )}
           {current && currentSheet && (
             <SpatialPanel
               key={session}

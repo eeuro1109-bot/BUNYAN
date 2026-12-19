@@ -1,0 +1,60 @@
+.knowledge {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kgBrowser {
+  display: grid;
+  grid-template-columns: minmax(12rem, 28%) minmax(0, 1fr);
+  gap: var(--s3);
+  margin-block: var(--s3);
+}
+.kgBrowser :is(nav, article) {
+  min-width: 0;
+  max-height: 64vh;
+  overflow: auto;
+  padding: var(--s2);
+  border: 1px solid var(--control);
+  border-radius: var(--radius);
+}
+.kgBrowser nav,
+.kgBrowser dl {
+  display: grid;
+  align-content: start;
+  gap: var(--s1);
+}
+.kgBrowser nav button,
+.kgBrowser .kgLink {
+  display: flex;
+  gap: var(--s2);
+  justify-content: space-between;
+  text-align: start;
+  width: 100%;
+  margin-block: var(--s1);
+}
+.kgBrowser [aria-current="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.kgBrowser dl {
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+}
+.kgBrowser dl div {
+  padding: var(--s2);
+  background: var(--surface);
+}
+.kgBrowser dt,
+.kgBrowser small {
+  font-size: var(--sm);
+}
+.kgBrowser dd {
+  margin: 0;
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  .kgBrowser {
+    grid-template-columns: 1fr;
+  }
+  .kgBrowser nav {
+    max-height: 22vh;
+  }
+}

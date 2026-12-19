@@ -155,7 +155,8 @@ export function server(
         res.end(code === 204 ? undefined : JSON.stringify(data));
       };
       const health = req.url === "/api/drawings/health";
-      if (!health && req.url !== "/api/drawings") return finish(404);
+      const access = req.url === "/api/drawings/knowledge/access";
+      if (!access && !health && req.url !== "/api/drawings") return finish(404);
       if (req.headers.origin !== config.origin) return finish(403);
       res.setHeader("Vary", "Origin");
       res.setHeader("Access-Control-Allow-Origin", config.origin);
@@ -166,7 +167,7 @@ export function server(
         res.setHeader("Access-Control-Allow-Methods", "POST");
         res.setHeader(
           "Access-Control-Allow-Headers",
-          "Authorization, Content-Type, X-Sheet-Page, X-Drawing-Project, X-Vision-Target, X-Request-Id, X-Vision-Consent, X-Vision-Region",
+          "Authorization, Content-Type, X-Sheet-Page, X-Drawing-Project, X-Vision-Target, X-Request-Id, X-Vision-Consent, X-Vision-Region, X-Knowledge-Session",
         );
         res.setHeader("Access-Control-Max-Age", "600");
         return finish(204);
@@ -176,6 +177,29 @@ export function server(
       if (!subject) return finish(401);
       if (req.headers["x-drawing-project"] !== subject.project)
         return finish(403);
+      if (access) {
+        if (!check(subject.user)) return finish(429);
+        const session = req.headers["x-knowledge-session"];
+        if (
+          typeof session !== "string" ||
+          req.headers["transfer-encoding"] ||
+          Number(req.headers["content-length"] ?? 0) !== 0
+        )
+          return finish(400);
+        const allowed = config.acl.some(
+          (x) =>
+            x.user === subject.user &&
+            encodeURIComponent(x.project) === subject.project &&
+            x.sessions.includes(session),
+        );
+        if (!allowed) return finish(403);
+        return finish(200, {
+          user: subject.user,
+          session,
+          project: decodeURIComponent(subject.project),
+          expires: Math.min(subject.expires, Date.now() + 300000),
+        });
+      }
       const cancel = new AbortController();
       res.once("close", () => cancel.abort());
       const target = req.headers["x-vision-target"] ?? providers.primary;

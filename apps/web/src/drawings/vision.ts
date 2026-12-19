@@ -260,3 +260,29 @@ async function vision(
     return validate(data.result, page);
   }
 }
+
+export async function knowledgeAccess(
+  project: string,
+  session: string,
+  pass: string,
+) {
+  if (!apiOrigin) return { project, session, user: "local", expires: null };
+  const r = await fetch(endpoint + "/knowledge/access", {
+    method: "POST",
+    headers: { ...headers(project, pass), "X-Knowledge-Session": session },
+    credentials: "omit",
+    redirect: "error",
+    referrerPolicy: "no-referrer",
+    cache: "no-store",
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!r.ok) throw Error("Access");
+  return z
+    .object({
+      project: z.literal(project),
+      session: z.literal(session),
+      user: z.string().min(1),
+      expires: z.number().gt(Date.now()),
+    })
+    .parse(await r.json());
+}
