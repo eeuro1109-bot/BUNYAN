@@ -29,7 +29,7 @@ export const gemini: Factory = (model, key) => {
           : "unsupported"
         : "unverified";
     },
-    async extract({ image, page, maxTokens }, ctx) {
+    async extract({ image, page, maxTokens, context }, ctx) {
       const body = await request<{
         candidates?: Array<{
           finishReason: string;
@@ -47,7 +47,7 @@ export const gemini: Factory = (model, key) => {
           {
             role: "user",
             parts: [
-              { text: "Page " + page },
+              { text: "Page " + page + " " + context },
               { inlineData: { mimeType: "image/png", data: image } },
             ],
           },

@@ -9,7 +9,8 @@ import {
   type Session,
 } from "./archive.ts";
 import { analyzeFile, summarize } from "./extraction.ts";
-import { statusText, pageDetails } from "./status.ts";
+import type { VisionJob, Work, Scope } from "./engineering-vision.ts";
+import { statusText, pageDetails, regionLabel } from "./status.ts";
 import { uncertain } from "./review.ts";
 import { useEffect, useRef, useState } from "react";
 import { units } from "@bunyan/units";
@@ -74,6 +75,9 @@ export default function Drawings({ t }: { t: Translate }) {
     [useVision, enableVision] = useState(false);
   const pass = useRef<HTMLInputElement>(null),
     checkId = useRef(0);
+  const [dpi, setDpi] = useState(180),
+    [work, track] = useState<Work>(),
+    [highlight, focusRegion] = useState("");
   const selectedTarget = useRef("");
   const [metrics, measure] = useState<Metric[]>([]);
   const ready = usable(provider);
@@ -132,16 +136,29 @@ export default function Drawings({ t }: { t: Translate }) {
       if (!usable(result)) enableVision(false);
     }
   }
-  async function authorizeVision() {
+  async function authorizeVision(scope?: Scope) {
     if (
       !ready ||
       !provider?.target ||
       !confirm(
-        t("إرسال صور جميع الصفحات إلى ", "Send all page images to ") +
+        (scope?.region
+          ? t("إعادة إرسال المنطقة المحددة إلى ", "Resend selected region to ")
+          : scope
+            ? t(
+                "إعادة إرسال الصفحة ومناطقها إلى ",
+                "Resend this page and its regions to ",
+              )
+            : t(
+                "إرسال الصفحات والمناطق غير المحفوظة إلى ",
+                "Send pages and uncached regions to ",
+              )) +
           apiOrigin +
           " → " +
           provider.target +
-          "? " +
+          t(
+            "؟ قد تتطلب كل لوحة عدة طلبات. ",
+            "? Each sheet may require multiple requests. ",
+          ) +
           (provider.external
             ? t(
                 "مزود خارجي قد يفرض رسوماً.",
@@ -295,6 +312,7 @@ export default function Drawings({ t }: { t: Translate }) {
       target.current?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [point, loading]);
   function jump(p: Position) {
+    focusRegion("");
     go(p.page);
     pin({ page: p.page, x: p.x, y: p.y });
   }
@@ -369,13 +387,14 @@ export default function Drawings({ t }: { t: Translate }) {
     }
     measure([]);
     const r = await openFile(file);
+    let opened = false;
     const token = new AbortController();
     job.current = token;
     try {
       let data = empty(file.name);
       const read = useVision && ready ? await authorizeVision() : null;
-      if (read || file.name.toLowerCase().endsWith(".pdf"))
-        data = await analyzeFile(r, data, token.signal, read, progress);
+      if (file.name.toLowerCase().endsWith(".pdf"))
+        data = await analyzeFile(r, data, token.signal, null, progress);
       else {
         await r.render(document.createElement("canvas"), 1);
         data.sheets = [
@@ -419,11 +438,49 @@ export default function Drawings({ t }: { t: Translate }) {
       setSessionId(id);
       fresh.current = "";
       activate(entry, r);
+      opened = true;
+      if (read) {
+        const jobData: VisionJob = {
+          reader: read,
+          row: entry,
+          progress: track,
+          dpi,
+        };
+        const result = await analyzeFile(
+          r,
+          structuredClone(data),
+          token.signal,
+          jobData,
+          progress,
+        );
+        token.signal.throwIfAborted();
+        checkLinks(result);
+        const saved = await save(
+          result,
+          r.pages,
+          result.sheets?.some((s) => s.regions?.some((b) => b.state === "done"))
+            ? "AI"
+            : "Text",
+          entry,
+          token.signal,
+        );
+        token.signal.throwIfAborted();
+        await refresh();
+        select(saved);
+        if (jobData.storageFailed)
+          warn(
+            t(
+              "تعذر حفظ بعض المناطق للاستئناف.",
+              "Some regions could not be cached.",
+            ),
+          );
+      }
     } catch (error) {
-      r.close();
+      if (!opened) r.close();
       throw error;
     } finally {
       progress(0);
+      track(undefined);
       if (useVision) void checkProvider();
     }
   }
@@ -544,32 +601,65 @@ export default function Drawings({ t }: { t: Translate }) {
       );
     });
   }
-  async function scan(visual = false) {
+  async function scan(visual = false, scope?: Scope) {
     measure([]);
     if (!reader || !data) throw Error("PDF");
     const token = new AbortController();
     job.current = token;
     try {
+      const read = visual ? await authorizeVision(scope) : null;
+      if (visual && !read) return;
+      const jobData: VisionJob | null = read
+        ? {
+            reader: read,
+            row: current!,
+            progress: track,
+            dpi,
+            ...(scope ? { scope } : {}),
+          }
+        : null;
       const next = await analyzeFile(
         reader,
         structuredClone(data),
         token.signal,
-        visual ? await authorizeVision() : null,
+        jobData,
         progress,
       );
+      if (jobData?.storageFailed)
+        warn(
+          t(
+            "تعذر حفظ بعض المناطق للاستئناف.",
+            "Some regions could not be cached.",
+          ),
+        );
       token.signal.throwIfAborted();
       await commit(
         next,
-        (next.sheets?.some((s) => s.processing === "vision") ? "AI" : "Text") +
+        (visual &&
+        next.sheets?.some(
+          (s) =>
+            (!scope || scope.page === s.page) &&
+            s.regions?.some(
+              (b) =>
+                (!scope?.region || scope.region.id === b.id) &&
+                ["done", "cached"].includes(b.state),
+            ),
+        )
+          ? "AI"
+          : "Text") +
           " · " +
-          reader.pages,
+          (scope ? scope.page + " " + (scope.region?.id ?? "") : reader.pages),
         token.signal,
       );
     } finally {
       progress(0);
+      track(undefined);
       if (visual) void checkProvider();
     }
   }
+  const currentSheet = data?.sheets?.find((s) => s.page === page);
+  const regions = currentSheet?.regions ?? [],
+    activeRegion = regions.find((r) => r.id === highlight);
   const selected = rows.filter((e) => ids.includes(e.element_id));
   const locate = (p: Position) => ({
     left: p.x * 100 + "%",
@@ -776,6 +866,22 @@ export default function Drawings({ t }: { t: Translate }) {
             {t("العودة للمزود الافتراضي", "Use default provider")}
           </button>
         )}
+        {ready && (
+          <label>
+            {t("دقة تفاصيل PDF", "PDF detail resolution")}
+            <select
+              disabled={busy}
+              value={dpi}
+              onChange={(ev) => setDpi(Number(ev.target.value))}
+            >
+              {[144, 180, 240].map((value) => (
+                <option key={value} value={value}>
+                  {value} dpi
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <span role="status">
           {provider
             ? [
@@ -823,7 +929,14 @@ export default function Drawings({ t }: { t: Translate }) {
       {running > 0 && (
         <div className="planBar">
           <bdi>
-            {t("الصفحة", "Page")} {running}
+            {t("الصفحة", "Page")} {running} / {reader?.pages ?? running}
+            {work && work.page === running && (
+              <>
+                {" "}
+                · {t("المنطقة", "Region")} {work.id} ({work.index}/{work.total})
+                · {t("مستعاد", "Cached")} {work.cached}
+              </>
+            )}
           </bdi>
           <button onClick={() => job.current?.abort()}>
             {t("إلغاء التحليل", "Cancel analysis")}
@@ -889,11 +1002,65 @@ export default function Drawings({ t }: { t: Translate }) {
               disabled={loading || !ready}
               onClick={() => void run(() => scan(true))}
             >
-              {t("تحليل بصري", "Vision analysis")}
+              {t("تحليل بصري / استئناف", "Vision analysis / resume")}
             </button>
             <button data-variant="primary" onClick={() => editor(blank(point))}>
               + {t("عنصر عند المؤشر", "Element at pin")}
             </button>
+          </div>
+          <div className="planBar">
+            <bdi>{currentSheet?.paper}</bdi>
+            {ready && (
+              <button
+                disabled={busy || loading}
+                onClick={() => void run(() => scan(true, { page }))}
+              >
+                {t("إعادة تحليل الصفحة الحالية", "Reanalyze current page")}
+              </button>
+            )}
+            {!!regions.length && (
+              <>
+                <label>
+                  {t("مناطق اللوحة", "Sheet regions")}
+                  <select
+                    value={highlight}
+                    onChange={(ev) => {
+                      const item = regions.find(
+                        (r) => r.id === ev.target.value,
+                      );
+                      if (item)
+                        jump({
+                          page,
+                          x: item.box.x + item.box.w / 2,
+                          y: item.box.y + item.box.h / 2,
+                        });
+                      focusRegion(ev.target.value);
+                    }}
+                  >
+                    <option value="">{t("عرض اللوحة", "Sheet view")}</option>
+                    {regions.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.id} · {regionLabel(b.kind, t)} ·{" "}
+                        {regionLabel(b.state, t)}{" "}
+                        {b.confidence != null
+                          ? Math.round(b.confidence * 100) + "%"
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {activeRegion && ready && (
+                  <button
+                    disabled={busy || loading}
+                    onClick={() =>
+                      void run(() => scan(true, { page, region: activeRegion }))
+                    }
+                  >
+                    {t("إعادة تحليل المنطقة", "Reanalyze region")}
+                  </button>
+                )}
+              </>
+            )}
           </div>
           <details open>
             <summary>
@@ -908,6 +1075,17 @@ export default function Drawings({ t }: { t: Translate }) {
                   <span>
                     {s.message} · {t("العناصر", "Elements")} {s.elements.length}
                   </span>
+                  {s.regions && (
+                    <small>
+                      {t("المناطق المكتملة", "Completed regions")}{" "}
+                      {
+                        s.regions.filter((b) =>
+                          ["done", "cached"].includes(b.state),
+                        ).length
+                      }{" "}
+                      / {s.regions.filter((b) => b.state !== "located").length}
+                    </small>
+                  )}
                   {s.elements.map((e) => (
                     <button
                       key={e.element_id}
@@ -944,6 +1122,19 @@ export default function Drawings({ t }: { t: Translate }) {
                     });
                   }}
                 />
+                {activeRegion && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      pointerEvents: "none",
+                      outline: "2px solid var(--warning)",
+                      left: activeRegion.box.x * 100 + "%",
+                      top: activeRegion.box.y * 100 + "%",
+                      width: activeRegion.box.w * 100 + "%",
+                      height: activeRegion.box.h * 100 + "%",
+                    }}
+                  />
+                )}
                 <span className="planPin" ref={target} style={locate(point)} />
                 {rows.map((e, i) => {
                   const p = e.source_references.find((x) => x.page === page);
@@ -1049,9 +1240,18 @@ export default function Drawings({ t }: { t: Translate }) {
                       {t("مصادر بيانات اللوحة", "Sheet evidence")}
                     </summary>
                     {data.drawing_evidence?.map((v, i) => (
-                      <button key={i} onClick={() => jump(v)}>
-                        {v.field} · {statusText(v.method, t)} · {v.quote} ↗{" "}
-                        {v.page}
+                      <button
+                        key={i}
+                        onClick={() => {
+                          jump(v);
+                          focusRegion(v.region_id ?? "");
+                        }}
+                      >
+                        {label(v.field, t)} · {statusText(v.method, t)} ·{" "}
+                        {v.quote} ↗ {v.page} {v.region_id} {v.model}{" "}
+                        {v.confidence == null
+                          ? ""
+                          : Math.round(v.confidence * 100) + "%"}
                       </button>
                     ))}
                   </details>
@@ -1334,9 +1534,23 @@ export default function Drawings({ t }: { t: Translate }) {
                           <details>
                             <summary>{t("الأدلة", "Evidence")}</summary>
                             {e.field_evidence.map((x, j) => (
-                              <button key={j} onClick={() => jump(x)}>
+                              <button
+                                key={j}
+                                onClick={() => {
+                                  jump(x);
+                                  focusRegion(x.region_id ?? "");
+                                }}
+                              >
                                 {label(x.field, t)} · {statusText(x.method, t)}{" "}
-                                · {x.quote} ↗ {x.page}
+                                · {x.quote} ↗ {x.page} {x.region_id}{" "}
+                                {x.origin === "vision"
+                                  ? x.model
+                                  : x.origin === "pdf"
+                                    ? "PDF"
+                                    : ""}{" "}
+                                {x.confidence != null
+                                  ? Math.round(x.confidence * 100) + "%"
+                                  : ""}
                               </button>
                             ))}
                           </details>

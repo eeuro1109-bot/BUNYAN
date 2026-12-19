@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { validate } from "./schema.ts";
+import { validate, type Box, type Analysis } from "./schema.ts";
 declare const __DRAWING_API_ORIGIN__: string;
 export const apiOrigin = __DRAWING_API_ORIGIN__;
 const endpoint = apiOrigin + "/api/drawings";
@@ -34,6 +34,9 @@ const states = z.enum([
 ]);
 const response = z.object({
   server: z.literal(true),
+  visionVersion: z.string(),
+  maxTokens: z.number(),
+  maxBytes: z.number(),
   state: states,
   admin: z.boolean(),
   target: z.string(),
@@ -106,11 +109,17 @@ export async function health(
     return { state: "unreachable" };
   }
 }
-export type VisionReader = (
-  canvas: HTMLCanvasElement,
-  page: number,
-  signal: AbortSignal,
-) => Promise<ReturnType<typeof validate>>;
+type Crop = { box: Box; kinds: string[] };
+export type VisionReader = {
+  key: () => string;
+  model: () => string;
+  read: (
+    canvas: HTMLCanvasElement,
+    page: number,
+    signal: AbortSignal,
+    crop?: Crop,
+  ) => Promise<Analysis>;
+};
 export async function connect(
   project: string,
   pass: string,
@@ -126,26 +135,55 @@ export async function connect(
   )
     return null;
   let alternate = current.fallback;
-  return async (canvas, page, signal) => {
-    try {
-      return await vision(project, pass, canvas, page, signal, current, record);
-    } catch (error) {
-      signal.throwIfAborted();
-      const id = alternate;
-      alternate = "";
-      if (
-        !id ||
-        id === current.target ||
-        !(error instanceof Error) ||
-        !["502", "504", "503"].includes(error.message) ||
-        !allowFallback(id)
-      )
-        throw error;
-      const next = await health(project, pass, id);
-      if (!usable(next)) throw error;
-      current = next;
-      return vision(project, pass, canvas, page, signal, current, record);
-    }
+  return {
+    key: () =>
+      JSON.stringify([
+        apiOrigin,
+        current.target,
+        current.visionVersion,
+        current.maxTokens,
+        current.maxBytes,
+      ]),
+    model: () => current.target!,
+    read: async (canvas, page, signal, crop) => {
+      try {
+        return await vision(
+          project,
+          pass,
+          canvas,
+          page,
+          signal,
+          current,
+          record,
+          crop,
+        );
+      } catch (error) {
+        signal.throwIfAborted();
+        const id = alternate;
+        alternate = "";
+        if (
+          !id ||
+          id === current.target ||
+          !(error instanceof Error) ||
+          !["502", "504", "503"].includes(error.message) ||
+          !allowFallback(id)
+        )
+          throw error;
+        const next = await health(project, pass, id);
+        if (!usable(next)) throw error;
+        current = next;
+        return vision(
+          project,
+          pass,
+          canvas,
+          page,
+          signal,
+          current,
+          record,
+          crop,
+        );
+      }
+    },
   };
 }
 async function vision(
@@ -156,13 +194,27 @@ async function vision(
   signal: AbortSignal,
   choice: Health,
   record: (m: Metric) => void,
+  crop?: Crop,
 ) {
   const requestId = crypto.randomUUID(),
     target = choice.target!;
-  const body = await new Promise<Blob | null>((ok) =>
-    canvas.toBlob(ok, "image/png"),
-  );
-  if (!body || body.size > 12000000) throw Error("12 MB");
+  const encode = () =>
+    new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/png"));
+  let body = await encode();
+  while (
+    body &&
+    body.size > (choice.maxBytes ?? 12000000) &&
+    Math.max(canvas.width, canvas.height) > 800
+  ) {
+    signal.throwIfAborted();
+    const copy = document.createElement("canvas");
+    copy.width = Math.max(1, Math.round(canvas.width * 0.8));
+    copy.height = Math.max(1, Math.round(canvas.height * 0.8));
+    copy.getContext("2d")!.drawImage(canvas, 0, 0, copy.width, copy.height);
+    canvas = copy;
+    body = await encode();
+  }
+  if (!body || body.size > (choice.maxBytes ?? 12000000)) throw Error("413");
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
     const res = await fetch(endpoint, {
@@ -173,6 +225,7 @@ async function vision(
       redirect: "error",
       headers: {
         ...headers(project, pass),
+        ...(crop ? { "X-Vision-Region": JSON.stringify(crop) } : {}),
         "X-Vision-Target": target,
         "X-Vision-Consent": target,
         "X-Request-Id": requestId,

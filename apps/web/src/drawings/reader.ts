@@ -1,5 +1,5 @@
 import { observe, orientOpening } from "./observations.ts";
-import { type Position, type Analysis } from "./schema.ts";
+import { type Box, type Position, type Analysis } from "./schema.ts";
 export type Mark = Position & { text: string; kind: string };
 export async function openFile(file: File) {
   if (!file.size || file.size > 30 * 1024 ** 2) throw Error("30 MB");
@@ -30,6 +30,36 @@ export async function openFile(file: File) {
     }
     return {
       pages: 1,
+      async extent() {
+        return { width: bitmap.width, height: bitmap.height, pdf: false };
+      },
+      async crop(
+        canvas: HTMLCanvasElement,
+        _page: number,
+        b: Box,
+        edge: number,
+        signal: AbortSignal,
+      ) {
+        signal.throwIfAborted();
+        const w = b.w * bitmap.width,
+          h = b.h * bitmap.height,
+          scale = Math.min(1, edge / Math.max(w, h));
+        canvas.width = Math.max(1, Math.round(w * scale));
+        canvas.height = Math.max(1, Math.round(h * scale));
+        const ctx = canvas.getContext("2d")!;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(
+          bitmap,
+          b.x * bitmap.width,
+          b.y * bitmap.height,
+          w,
+          h,
+          0,
+          0,
+          canvas.width,
+          canvas.height,
+        );
+      },
       close: () => bitmap.close(),
       async render(canvas: HTMLCanvasElement, _page: number) {
         const s = Math.min(1, 3000 / Math.max(bitmap.width, bitmap.height));
@@ -110,6 +140,42 @@ export async function openFile(file: File) {
   }
   return {
     pages: doc.numPages,
+    async extent(page: number) {
+      const { width, height } = (await doc.getPage(page)).getViewport({
+        scale: 1,
+      });
+      return { width, height, pdf: true };
+    },
+    async crop(
+      canvas: HTMLCanvasElement,
+      page: number,
+      b: Box,
+      edge: number,
+      signal: AbortSignal,
+    ) {
+      const sheet = await doc.getPage(page),
+        base = sheet.getViewport({ scale: 1 });
+      signal.throwIfAborted();
+      const viewport = sheet.getViewport({
+        scale: edge / Math.max(base.width * b.w, base.height * b.h),
+      });
+      canvas.width = Math.max(1, Math.round(viewport.width * b.w));
+      canvas.height = Math.max(1, Math.round(viewport.height * b.h));
+      const task = sheet.render({
+        canvas,
+        viewport,
+        transform: [1, 0, 0, 1, -b.x * viewport.width, -b.y * viewport.height],
+        annotationMode: pdf.AnnotationMode.ENABLE,
+      });
+      const stop = () => task.cancel();
+      signal.addEventListener("abort", stop, { once: true });
+      try {
+        await task.promise;
+      } finally {
+        signal.removeEventListener("abort", stop);
+        sheet.cleanup();
+      }
+    },
     close: () => void task.destroy(),
     textPage: (page: number) => readPage(page),
     render: (canvas: HTMLCanvasElement, page: number) => readPage(page, canvas),

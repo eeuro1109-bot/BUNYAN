@@ -150,6 +150,18 @@ function combine(dest: Element, from: Element, shared = false) {
         continue;
       }
       if (String(v) === String(old)) continue;
+      const direct = (e: Element) =>
+        e.field_evidence.some(
+          (f) => f.field === k && ["written", "manual"].includes(f.method),
+        );
+      if (direct(dest) && !direct(from)) {
+        conflict(k);
+        continue;
+      }
+      if (!direct(dest) && direct(from)) {
+        target[k] = v;
+        continue;
+      }
       if (k === "element_type" || k === "material_spec") {
         const a = phrase(String(old)),
           b = phrase(String(v));
@@ -220,6 +232,10 @@ function combine(dest: Element, from: Element, shared = false) {
           x.x === f.x &&
           x.y === f.y &&
           x.field === f.field &&
+          x.origin === f.origin &&
+          x.region_id === f.region_id &&
+          JSON.stringify(x.region_box) === JSON.stringify(f.region_box) &&
+          x.model === f.model &&
           x.method === f.method &&
           x.quote === f.quote,
       )
@@ -268,6 +284,29 @@ export function resolve(a: Analysis, observations: Element[], marks: Mark[]) {
   )) {
     const name = stripView(e.tag_or_name ?? "");
     if (!name) {
+      // Only coalesce anonymous sightings sharing the page, anchor, type and written evidence.
+      const p = e.source_references[0]!;
+      const same = a.extracted_elements.find(
+        (v) =>
+          !v.tag_or_name &&
+          v.element_type === e.element_type &&
+          floor(v) === floor(e) &&
+          v.source_references.some(
+            (q) =>
+              q.page === p.page && Math.hypot(p.x - q.x, p.y - q.y) < 0.006,
+          ) &&
+          v.field_evidence.some(
+            (f) =>
+              f.quote &&
+              e.field_evidence.some(
+                (g) => g.field === f.field && g.quote === f.quote,
+              ),
+          ),
+      );
+      if (same) {
+        if (editable(same)) combine(same, e);
+        continue;
+      }
       if (
         e.element_type ||
         e.geometry.shape ||
@@ -323,6 +362,44 @@ export function resolve(a: Analysis, observations: Element[], marks: Mark[]) {
     if (dest) {
       if (editable(dest)) combine(dest, e);
       else if (archived.has(e)) a.extracted_elements.push(e);
+      else if (
+        e.field_evidence.some((f) => f.origin === "vision") &&
+        dest.review_status !== "rejected"
+      ) {
+        const diff = [
+          ...Object.keys(e.dimensions_m),
+          "count",
+          "material_spec",
+        ].filter((k) => {
+          const val = (x: Element) =>
+            k in x.dimensions_m
+              ? x.dimensions_m[k as keyof Element["dimensions_m"]]
+              : x[k as "count" | "material_spec"];
+          return val(e) != null && val(dest) != null && val(e) !== val(dest);
+        });
+        if (diff.length) {
+          const note = (
+            name +
+            " · p" +
+            e.source_references[0]!.page +
+            " · " +
+            diff
+              .map(
+                (k) =>
+                  k +
+                  " " +
+                  (e.field_evidence.find((f) => f.field === k)?.quote ?? ""),
+              )
+              .join(" / ")
+          ).slice(0, 3000);
+          const issues = a.project_report.dimension_conflicts;
+          if (issues.length < 500 && !issues.includes(note)) issues.push(note);
+          if (dest.calculation_status !== "transferred")
+            dest.conflicting_fields = [
+              ...new Set([...(dest.conflicting_fields ?? []), ...diff]),
+            ];
+        }
+      }
     } else {
       register(e);
       a.extracted_elements.push(e);

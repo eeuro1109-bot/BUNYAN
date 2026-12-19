@@ -24,7 +24,12 @@ export type RequestContext = {
   attempts: number;
   usage: Usage | null;
 };
-export type Page = { image: string; page: number; maxTokens: number };
+export type Page = {
+  context: string;
+  image: string;
+  page: number;
+  maxTokens: number;
+};
 export interface AIProvider {
   readonly name: string;
   readonly model: string;

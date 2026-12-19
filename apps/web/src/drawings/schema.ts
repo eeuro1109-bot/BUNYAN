@@ -6,12 +6,58 @@ const measure = z.number().positive().max(1e9).nullable();
 const xy = z.tuple([z.number(), z.number()]);
 const fraction = z.number().min(0).max(1);
 const method = z.enum(["written", "measured", "inferred", "unknown", "manual"]);
+export const box = z.strictObject({
+  x: fraction,
+  y: fraction,
+  w: fraction.positive(),
+  h: fraction.positive(),
+});
+export type Box = z.infer<typeof box>;
+export const layoutKind = z.enum([
+  "plan",
+  "section",
+  "elevation",
+  "detail",
+  "schedule",
+  "notes",
+  "grid",
+  "title",
+  "legend",
+  "scale",
+  "other",
+]);
+const layout = z.strictObject({
+  kind: layoutKind,
+  box,
+  refine: z.boolean(),
+  confidence: fraction.nullable(),
+});
+export type Layout = z.infer<typeof layout>;
+const region = z.strictObject({
+  id: text,
+  box,
+  kind: z.union([layoutKind, z.enum(["overview", "tile", "focus"])]),
+  state: z.enum(["done", "cached", "failed", "skipped", "located"]),
+  confidence: fraction.nullable(),
+  model: text.optional(),
+});
+export type Region = z.infer<typeof region>;
 export const position = z.strictObject({
   page: z.int().min(1).max(300),
   x: fraction,
   y: fraction,
 });
-export const evidence = position.extend({ field: text, method, quote: maybe });
+export const evidence = position.extend({
+  field: text,
+  method,
+  quote: maybe,
+  confidence: fraction.nullable().optional(),
+  origin: z.enum(["vision", "pdf", "manual"]).optional(),
+  file_id: text.optional(),
+  region_id: text.optional(),
+  region_box: box.optional(),
+  model: text.optional(),
+});
 export type Position = z.infer<typeof position>;
 export const dimensions = z.strictObject({
   length: measure,
@@ -75,6 +121,7 @@ const pageData = z.strictObject({
 });
 export const analysis = z.strictObject({
   session_id: text.optional(),
+  layout: z.array(layout).max(100).optional(),
   sheets: z
     .array(
       z.strictObject({
@@ -84,8 +131,10 @@ export const analysis = z.strictObject({
         floor: maybe,
         revision: maybe,
         unit: maybe,
+        regions: z.array(region).max(300).optional(),
+        paper: text.optional(),
         processing: z
-          .enum(["text", "vision", "fallback", "failed", "image"])
+          .enum(["text", "vision", "fallback", "failed", "image", "partial"])
           .optional(),
         unresolved: z.int().nonnegative().optional(),
       }),
@@ -177,6 +226,14 @@ export function validate(data: unknown, pages: number) {
     )
   )
     throw Error("Page");
+  const validBox = (b: Box) => b.x + b.w <= 1.000001 && b.y + b.h <= 1.000001;
+  if (
+    a.layout?.some((l) => !validBox(l.box)) ||
+    a.sheets?.some(
+      (s) => s.page > pages || s.regions?.some((r) => !validBox(r.box)),
+    )
+  )
+    throw Error("Region");
   const ids = new Set<string>();
   for (const e of a.extracted_elements) {
     if (

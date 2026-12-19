@@ -20,7 +20,7 @@ export const openai: Factory = (model, key) => {
       );
       return meta.id === model ? "unverified" : "invalid";
     },
-    async extract({ image, page, maxTokens }, ctx) {
+    async extract({ image, page, maxTokens, context }, ctx) {
       const body = await request<{
         status: string;
         output?: Array<{
@@ -44,7 +44,7 @@ export const openai: Factory = (model, key) => {
             content: [
               {
                 type: "input_text",
-                text: "Extract page " + page + " as JSON.",
+                text: "Extract page " + page + " as JSON. " + context,
               },
               {
                 type: "input_image",

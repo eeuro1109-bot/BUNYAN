@@ -32,17 +32,19 @@ type Removal = {
 };
 function db() {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open("bunyan.drawings.v1", 2);
-    req.onupgradeneeded = () => {
+    const req = indexedDB.open("bunyan.drawings.v1", 3);
+    req.onupgradeneeded = (event) => {
       for (const store of [
         "files",
         "latest",
         "versions",
         "sessions",
         "pending",
+        "regions",
       ])
         if (!req.result.objectStoreNames.contains(store))
           req.result.createObjectStore(store);
+      if (event.oldVersion >= 2) return;
       // Pre-session archives remain accessible without silently merging unrelated files.
       const c = req.transaction!.objectStore("latest").openCursor();
       c.onsuccess = () => {
@@ -50,17 +52,15 @@ function db() {
         if (!cursor) return;
         const row = cursor.value,
           id = row.data.drawing.id;
-        req
-          .transaction!.objectStore("sessions")
-          .put(
-            {
-              id,
-              project: "workspace",
-              created: row.at,
-              name: row.data.drawing.file_name,
-            },
+        req.transaction!.objectStore("sessions").put(
+          {
             id,
-          );
+            project: "workspace",
+            created: row.at,
+            name: row.data.drawing.file_name,
+          },
+          id,
+        );
         cursor.continue();
       };
     };
@@ -86,7 +86,7 @@ async function write(stores: string[], fn: (tx: IDBTransaction) => void) {
     conn.close();
   }
 }
-async function read<T>(store: string, key?: string) {
+async function read<T>(store: string, key?: IDBValidKey) {
   const conn = await db();
   try {
     return await new Promise<T>((resolve, reject) => {
@@ -173,80 +173,89 @@ export async function persist(
     project,
     clear,
   };
-  await write(["latest", "versions", "files", "pending", "sessions"], (tx) => {
-    signal?.throwIfAborted();
-    signal?.addEventListener(
-      "abort",
-      () => {
-        try {
-          tx.abort();
-        } catch {}
-      },
-      { once: true },
-    );
-    const latest = tx.objectStore("latest"),
-      versions = tx.objectStore("versions"),
-      blobs = tx.objectStore("files");
-    const check = tx.objectStore("sessions").get(session);
-    check.onsuccess = () => {
-      if (check.result?.project !== project) {
-        tx.abort();
-        return;
-      }
-      if (
-        clear ||
-        drop.some((x) => x.data.drawing.file_name === check.result.name)
-      )
-        tx.objectStore("sessions").put(
-          { ...check.result, name: entry?.data.drawing.file_name ?? "BUNYAN" },
-          session,
-        );
-    };
-    if (clear) {
-      const list = latest.getAll();
-      list.onsuccess = () => {
-        if (
-          list.result.some(
-            (r) =>
-              (r.session ?? r.data.drawing.id) === session &&
-              !files.includes(r.data.drawing.id),
-          )
-        )
-          tx.abort();
-      };
-    }
-    for (const row of drop) {
-      const id = row.data.drawing.id,
-        prior = latest.get(id);
-      prior.onsuccess = () => {
-        if (prior.result?.version !== row.version) tx.abort();
-      };
-      latest.delete(id);
-      blobs.delete(id);
-      versions.delete(
-        IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]),
+  await write(
+    ["latest", "versions", "files", "pending", "sessions", "regions"],
+    (tx) => {
+      signal?.throwIfAborted();
+      signal?.addEventListener(
+        "abort",
+        () => {
+          try {
+            tx.abort();
+          } catch {}
+        },
+        { once: true },
       );
-    }
-    if (clear || files.length) tx.objectStore("pending").add(task, task.id);
-    if (entry) {
-      const id = entry.data.drawing.id;
-      if (file) blobs.add(file, id);
-      else {
-        const previous = latest.get(id);
-        previous.onsuccess = () => {
-          const r = previous.result;
+      const latest = tx.objectStore("latest"),
+        versions = tx.objectStore("versions"),
+        blobs = tx.objectStore("files");
+      const check = tx.objectStore("sessions").get(session);
+      check.onsuccess = () => {
+        if (check.result?.project !== project) {
+          tx.abort();
+          return;
+        }
+        if (
+          clear ||
+          drop.some((x) => x.data.drawing.file_name === check.result.name)
+        )
+          tx.objectStore("sessions").put(
+            {
+              ...check.result,
+              name: entry?.data.drawing.file_name ?? "BUNYAN",
+            },
+            session,
+          );
+      };
+      if (clear) {
+        const list = latest.getAll();
+        list.onsuccess = () => {
           if (
-            !r ||
-            r.version !== entry.version - 1 ||
-            (r.session ?? id) !== session
+            list.result.some(
+              (r) =>
+                (r.session ?? r.data.drawing.id) === session &&
+                !files.includes(r.data.drawing.id),
+            )
           )
             tx.abort();
         };
       }
-      latest.put(entry, id);
-      versions.add(entry, [id, entry.version]);
-    }
-  });
+      for (const row of drop) {
+        const id = row.data.drawing.id,
+          prior = latest.get(id);
+        prior.onsuccess = () => {
+          if (prior.result?.version !== row.version) tx.abort();
+        };
+        tx.objectStore("regions").delete(
+          IDBKeyRange.bound([project, id], [project, id, []]),
+        );
+        latest.delete(id);
+        blobs.delete(id);
+        versions.delete(
+          IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]),
+        );
+      }
+      if (clear || files.length) tx.objectStore("pending").add(task, task.id);
+      if (entry) {
+        const id = entry.data.drawing.id;
+        if (file) blobs.add(file, id);
+        else {
+          const previous = latest.get(id);
+          previous.onsuccess = () => {
+            const r = previous.result;
+            if (
+              !r ||
+              r.version !== entry.version - 1 ||
+              (r.session ?? id) !== session
+            )
+              tx.abort();
+          };
+        }
+        latest.put(entry, id);
+        versions.add(entry, [id, entry.version]);
+      }
+    },
+  );
   await reconcile();
   notify();
 }
@@ -267,4 +276,46 @@ export async function save(
   };
   await persist(prior.session, record, undefined, [], false, false, signal);
   return record;
+}
+
+export function regionCache(row: RecordSet, signal: AbortSignal) {
+  const key = (id: string) => [
+    project,
+    row.data.drawing.id,
+    row.session,
+    row.hash,
+    row.edition,
+    id,
+  ];
+  return {
+    async get(id: string) {
+      if (!row.hash) return;
+      try {
+        const result = await read<unknown>("regions", key(id));
+        if (result) return validate(result, row.pages);
+      } catch {
+        return;
+      }
+    },
+    async put(id: string, value: Analysis) {
+      if (!row.hash) return;
+      await write(["latest", "regions"], (tx) => {
+        const q = tx.objectStore("latest").get(row.data.drawing.id);
+        q.onsuccess = () => {
+          const current = q.result;
+          if (
+            signal.aborted ||
+            current?.project !== project ||
+            current.session !== row.session ||
+            current.hash !== row.hash ||
+            current.version !== row.version
+          ) {
+            tx.abort();
+            return;
+          }
+          tx.objectStore("regions").put(value, key(id));
+        };
+      });
+    },
+  };
 }

@@ -1,5 +1,10 @@
 import { createServer } from "node:http";
-import { validate, type Analysis } from "../../web/src/drawings/schema.ts";
+import {
+  box,
+  layoutKind,
+  validate,
+  type Analysis,
+} from "../../web/src/drawings/schema.ts";
 
 import { pathToFileURL } from "node:url";
 import { authenticate, issue, limiter, settings } from "./drawing-access.ts";
@@ -19,13 +24,51 @@ export function sanitize(result: unknown, page: number): Analysis {
     )
       throw Error("Page");
     delete e.conflicting_fields;
+    if (e.extraction_method !== "written") e.extraction_method = "inferred";
+    for (const k of [
+      ...Object.keys(e.dimensions_m),
+      "count",
+      "material_spec",
+    ]) {
+      if (
+        !e.field_evidence.some(
+          (f) =>
+            (f.field === k || f.field === "dimensions_m." + k) &&
+            f.quote &&
+            ["written", "inferred"].includes(f.method),
+        )
+      ) {
+        Object.assign(k in e.dimensions_m ? e.dimensions_m : e, { [k]: null });
+      }
+    }
     e.review_status = "pending";
     e.calculation_status = "pending";
     e.library_item_id = null;
     e.category_id = null;
-    for (const f of e.field_evidence)
-      if (!f.quote || !["written", "inferred"].includes(f.method))
+    for (const f of e.field_evidence) {
+      if (!f.quote || !["written", "inferred"].includes(f.method)) {
         f.method = "unknown";
+        continue;
+      }
+      const quote = f.quote
+        .replace(/[٠-٩۰-۹]/g, (c) => String(c.charCodeAt(0) & 15))
+        .replaceAll("٫", ".");
+      const k = f.field.replace(/^dimensions_m\./, "");
+      if (
+        k === "count" &&
+        e.count !== null &&
+        !quote.match(/\d+(?:\.\d+)?/g)?.some((n) => Number(n) === e.count)
+      )
+        f.method = "inferred";
+      if (
+        k === "material_spec" &&
+        e.material_spec &&
+        !f.quote.toLowerCase().includes(e.material_spec.toLowerCase())
+      )
+        f.method = "inferred";
+      if (Object.hasOwn(e.dimensions_m, k) && !/[0-9]/.test(quote))
+        f.method = "inferred";
+    }
     for (const k of Object.keys(e.additional_properties))
       if (
         /price|waste|cost|supply|amount|factor|total|quantity|billing|clause|threshold|ratio/i.test(
@@ -122,7 +165,7 @@ export function server(
         res.setHeader("Access-Control-Allow-Methods", "POST");
         res.setHeader(
           "Access-Control-Allow-Headers",
-          "Authorization, Content-Type, X-Sheet-Page, X-Drawing-Project, X-Vision-Target, X-Request-Id, X-Vision-Consent",
+          "Authorization, Content-Type, X-Sheet-Page, X-Drawing-Project, X-Vision-Target, X-Request-Id, X-Vision-Consent, X-Vision-Region",
         );
         res.setHeader("Access-Control-Max-Age", "600");
         return finish(204);
@@ -138,7 +181,7 @@ export function server(
       if (typeof target !== "string") return finish(400);
       const entry = providers.get(target, subject.admin);
       if (target && !entry) return finish(403);
-      const context = (signal: AbortSignal): RequestContext => ({
+      const makeContext = (signal: AbortSignal): RequestContext => ({
         signal,
         retries: options.retries,
         attempts: 0,
@@ -153,11 +196,14 @@ export function server(
         if (!check(subject.user)) return finish(429);
         const state = entry
           ? await bounded(options.health, cancel.signal, (s) =>
-              providers.check(target, subject.admin, context(s)),
+              providers.check(target, subject.admin, makeContext(s)),
             ).catch(failure)
           : "unconfigured";
         return finish(200, {
           server: true,
+          visionVersion: "3.1",
+          maxTokens: options.maxTokens,
+          maxBytes: options.bytes,
           state,
           target,
           admin: subject.admin,
@@ -173,6 +219,25 @@ export function server(
       if (!entry?.configured) return finish(503);
       if (!target || req.headers["x-vision-consent"] !== target)
         return finish(403);
+      let context = "Full sheet overview.";
+      const raw = req.headers["x-vision-region"];
+      if (raw) {
+        try {
+          if (typeof raw !== "string" || raw.length > 768) throw Error();
+          const info = JSON.parse(raw),
+            b = box.parse(info.box);
+          if (b.x + b.w > 1.000001 || b.y + b.h > 1.000001) throw Error();
+          const kinds = layoutKind.array().max(11).parse(info.kinds);
+          context =
+            "Overlapping crop. Sheet-relative bounds for context only " +
+            JSON.stringify(b) +
+            ". Overview roles: " +
+            kinds.join(", ") +
+            ". Use crop-relative evidence.";
+        } catch {
+          return finish(400);
+        }
+      }
       const request = req.headers["x-request-id"];
       if (typeof request !== "string" || !/^[-a-f0-9]{36}$/i.test(request))
         return finish(400);
@@ -202,7 +267,7 @@ export function server(
       seen.set(unique, Date.now() + 600000);
       busy++;
       const start = performance.now(),
-        ctx = context(cancel.signal);
+        ctx = makeContext(cancel.signal);
       try {
         const parts: Buffer[] = [];
         let n = 0;
@@ -223,7 +288,7 @@ export function server(
         if (!pixels || pixels > 10000000) return finish(415);
         if (!entry.provider.external) {
           const state = await bounded(options.health, cancel.signal, (s) =>
-            providers.check(target, subject.admin, context(s)),
+            providers.check(target, subject.admin, makeContext(s)),
           );
           if (state !== "ready") throw new Failure(state);
         }
@@ -231,6 +296,7 @@ export function server(
           ctx.signal = s;
           return entry.provider.extract(
             {
+              context,
               image: image.toString("base64"),
               page,
               maxTokens: options.maxTokens,

@@ -1,7 +1,7 @@
 import { type Analysis, type Element } from "./schema.ts";
 import { type Mark, type Reader, titleBlock, pageIndex } from "./reader.ts";
 import { categories, missing } from "./bridge.ts";
-import { type VisionReader } from "./vision.ts";
+import { type VisionJob, analyzeSheet } from "./engineering-vision.ts";
 import { proof } from "./observations.ts";
 import { observations } from "./schedules.ts";
 import { resolve } from "./resolution.ts";
@@ -30,7 +30,7 @@ export async function analyzeFile(
   r: Reader,
   a: Analysis,
   signal: AbortSignal,
-  visual: VisionReader | null,
+  visual: VisionJob | null,
   progress: (n: number) => void,
 ) {
   const temp = document.createElement("canvas"),
@@ -38,46 +38,47 @@ export async function analyzeFile(
     index = [],
     metadata: NonNullable<Analysis["sheets"]> = [],
     systems = new Set<string>();
-  const requested = !!visual;
+
   for (let page = 1; page <= r.pages; page++) {
     signal.throwIfAborted();
+    const previous = a.sheets?.find((s) => s.page === page),
+      prior = a.page_index?.find((p) => p.page === page);
+    if (visual?.scope && visual.scope.page !== page) {
+      if (previous) metadata.push(previous);
+      if (prior) index.push(prior);
+      continue;
+    }
     progress(page);
     let marks: Mark[] = [];
     let processing: NonNullable<Analysis["sheets"]>[number]["processing"] =
-      requested && !visual ? "fallback" : "text";
-    let data: Analysis | null = null;
+        "text",
+      regions = previous?.regions,
+      paper = previous?.paper;
+    let data: Analysis | undefined;
     try {
-      marks =
-        !visual && r.textPage
-          ? await r.textPage(page)
+      marks = r.textPage
+        ? await r.textPage(page)
+        : visual
+          ? []
           : await r.render(temp, page);
     } catch {
       signal.throwIfAborted();
-      try {
-        if (!visual || !r.textPage) throw Error("Page");
-        marks = await r.textPage(page);
-        processing = "fallback";
-      } catch {
-        processing = "failed";
-        marks = a.page_index?.find((p) => p.page === page)?.marks ?? [];
-      }
+      processing = "failed";
+      marks = prior?.marks ?? [];
     }
-    signal.throwIfAborted();
-    if (visual && processing === "text") {
+    if (visual) {
       try {
-        data = await visual(temp, page, signal);
-        processing = "vision";
-      } catch (error) {
+        const sheet = await analyzeSheet(r, page, marks, visual, signal);
+        data = sheet.data;
+        regions = sheet.regions;
+        paper = sheet.paper;
+        processing = data
+          ? sheet.incomplete || processing === "failed"
+            ? "partial"
+            : "vision"
+          : "fallback";
+      } catch {
         signal.throwIfAborted();
-        if (
-          error instanceof Error &&
-          (error instanceof TypeError ||
-            error.name === "TimeoutError" ||
-            ["401", "403", "409", "502", "503", "504", "429"].includes(
-              error.message,
-            ))
-        )
-          visual = null;
         processing = "fallback";
       }
     }
@@ -89,7 +90,11 @@ export async function analyzeFile(
         if (
           !meta.some(
             (m) =>
-              m.page === page && m.field === f.field && m.quote === f.quote,
+              m.page === page &&
+              m.region_id === f.region_id &&
+              m.origin === f.origin &&
+              m.field === f.field &&
+              m.quote === f.quote,
           ) &&
           meta.length < 1000
         )
@@ -103,16 +108,45 @@ export async function analyzeFile(
       }
     }
     const title = titleBlock(marks),
-      floor = title.floor_level ?? data?.drawing.floor_level ?? null;
+      floor =
+        title.floor_level ??
+        previous?.floor ??
+        data?.drawing.floor_level ??
+        null;
+    if (data) {
+      for (const [field, old] of [
+        ["floor_level", title.floor_level ?? previous?.floor],
+        ["sheet_number", title.sheet_number ?? previous?.number],
+        ["original_unit", title.original_unit ?? previous?.unit],
+        ["revision", title.revision ?? previous?.revision],
+      ] as const) {
+        const next = data.drawing[field];
+        if (old && next && next !== old)
+          data.project_report.dimension_conflicts.push(
+            field + " · " + old + " / " + next,
+          );
+      }
+    }
     metadata.push({
       page,
       id: a.sheets?.find((s) => s.page === page)?.id ?? crypto.randomUUID(),
-      number: title.sheet_number ?? data?.drawing.sheet_number ?? null,
-      revision: title.revision ?? data?.drawing.revision ?? null,
+      number:
+        title.sheet_number ??
+        previous?.number ??
+        data?.drawing.sheet_number ??
+        null,
+      revision:
+        title.revision ?? previous?.revision ?? data?.drawing.revision ?? null,
       floor,
       processing,
+      ...(regions ? { regions } : {}),
+      ...(paper ? { paper } : {}),
       unresolved: local.unresolved,
-      unit: title.original_unit ?? data?.drawing.original_unit ?? null,
+      unit:
+        title.original_unit ??
+        previous?.unit ??
+        data?.drawing.original_unit ??
+        null,
     });
     index.push({ page, marks, table_candidates: pageIndex(marks) });
     for (const m of marks) {
@@ -143,19 +177,6 @@ export async function analyzeFile(
       }
     }
     for (const e of [...local.result, ...(data?.extracted_elements ?? [])]) {
-      if (
-        !e.tag_or_name &&
-        a.extracted_elements.some(
-          (v) =>
-            !v.tag_or_name &&
-            v.source_references.some((x) =>
-              e.source_references.some(
-                (y) => y.page === x.page && y.x === x.x && y.y === x.y,
-              ),
-            ),
-        )
-      )
-        continue;
       e.element_id = crypto.randomUUID();
       e.category_id = null;
       e.library_item_id = null;
@@ -181,6 +202,13 @@ export async function analyzeFile(
           e.field_evidence.push(f);
         }
       }
+      for (const f of e.field_evidence)
+        if (!f.origin) {
+          f.file_id = a.drawing.id;
+          f.origin = "pdf";
+          f.region_id = "P";
+          f.confidence = null;
+        }
       pending.push(e);
     }
     if (data) {
@@ -223,6 +251,15 @@ export async function analyzeFile(
     }
   }
   signal.throwIfAborted();
+  if (visual?.scope) {
+    for (const f of a.drawing_evidence ?? [])
+      if (
+        f.field === "structural_system" &&
+        a.project_report.structural_system &&
+        f.quote?.includes(a.project_report.structural_system)
+      )
+        systems.add(a.project_report.structural_system);
+  }
   a.page_index = index;
   a.sheets = metadata;
   resolve(
@@ -246,6 +283,10 @@ export async function analyzeFile(
           y: m.y,
           field: k,
           method: "written",
+          origin: "pdf",
+          file_id: a.drawing.id,
+          region_id: "P",
+          confidence: null,
           quote: m.text,
         });
       if (r.pages === 1 && value && !a.drawing[k as keyof Analysis["drawing"]])
@@ -259,6 +300,13 @@ export async function analyzeFile(
       "Structural system · " + [...systems].join(" / "),
     );
   }
+  for (const f of meta)
+    if (!f.origin && f.method === "written") {
+      f.origin = "pdf";
+      f.file_id = a.drawing.id;
+      f.region_id = "P";
+      f.confidence = null;
+    }
   summarize(a);
   return a;
 }

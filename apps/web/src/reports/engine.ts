@@ -240,7 +240,17 @@ export function report(
       { proof: (typeof proofs)[number]; fields: Set<string> }
     >();
     for (const f of proofs) {
-      const k = JSON.stringify([f.page, f.x, f.y, f.method, f.quote]);
+      const k = JSON.stringify([
+        f.page,
+        f.x,
+        f.y,
+        f.method,
+        f.origin,
+        f.model,
+        f.region_id,
+        f.confidence,
+        f.quote,
+      ]);
       if (!groups.has(k)) groups.set(k, { proof: f, fields: new Set() });
       groups.get(k)!.fields.add(label(f.field, t));
     }
@@ -248,7 +258,14 @@ export function report(
       name,
       element,
       [...fields].join(t("، ", ", ")),
-      statusText(f.method, t),
+      [
+        statusText(f.method, t),
+        f.origin === "vision" ? f.model : f.origin === "pdf" ? "PDF" : null,
+        f.region_id,
+        f.confidence == null ? null : Math.round(f.confidence * 100) + "%",
+      ]
+        .filter(Boolean)
+        .join(" · "),
       f.page,
       Number(f.x.toFixed(3)),
       Number(f.y.toFixed(3)),

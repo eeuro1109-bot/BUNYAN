@@ -30,6 +30,11 @@ export function pageDetails(a: Analysis, t: Translate) {
     const elements = [...(byPage.get(s.page) ?? [])];
     const mode = (s: Sheet) => {
       switch (s.processing) {
+        case "partial":
+          return t(
+            "تحليل جزئي · راجع المناطق",
+            "Partial analysis · check regions",
+          );
         case "vision":
           return t("تحليل بصري ونصي", "Visual and text analysis");
         case "image":
@@ -49,7 +54,9 @@ export function pageDetails(a: Analysis, t: Translate) {
     };
     const reason =
       !elements.length && s.processing !== "failed" && s.processing !== "image"
-        ? !text.get(s.page) && s.processing !== "vision"
+        ? !text.get(s.page) &&
+          s.processing !== "vision" &&
+          s.processing !== "partial"
           ? t(
               "لا نص قابل للاستخراج. يلزم تحليل بصري أو إدخال يدوي",
               "No selectable text. Vision or manual entry needed",
@@ -73,4 +80,29 @@ export function pageDetails(a: Analysis, t: Translate) {
       message: [mode(s), reason, notes].filter(Boolean).join(" — "),
     };
   });
+}
+
+export function regionLabel(value: string, t: Translate) {
+  const names: Record<string, string> = {
+    overview: "اللوحة كاملة",
+    tile: "جزء مكبّر",
+    focus: "تفصيل دقيق",
+    plan: "مسقط",
+    section: "مقطع",
+    elevation: "واجهة",
+    detail: "تفصيل",
+    schedule: "جدول",
+    notes: "ملاحظات",
+    grid: "محاور",
+    title: "عنوان اللوحة",
+    legend: "مفتاح الرموز",
+    scale: "مقياس الرسم",
+    other: "أخرى",
+    done: "مكتمل",
+    cached: "مستعاد",
+    failed: "تعذّر",
+    skipped: "معلّق",
+    located: "محدد في اللوحة",
+  };
+  return t(names[value] ?? value, value);
 }

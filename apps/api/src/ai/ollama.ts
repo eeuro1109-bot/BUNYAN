@@ -21,7 +21,7 @@ export function localVision(model: string): AIProvider {
         ? "ready"
         : "unsupported";
     },
-    async extract({ image, page, maxTokens }, ctx) {
+    async extract({ image, page, maxTokens, context }, ctx) {
       const body = await request<{
         message?: { content?: string };
         prompt_eval_count?: number;
@@ -38,7 +38,11 @@ export function localVision(model: string): AIProvider {
           options: { temperature: 0, num_predict: maxTokens },
           messages: [
             { role: "system", content: systemPrompt },
-            { role: "user", content: "Page " + page, images: [image] },
+            {
+              role: "user",
+              content: "Page " + page + " " + context,
+              images: [image],
+            },
           ],
         },
       );

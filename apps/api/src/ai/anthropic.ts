@@ -25,7 +25,7 @@ export const anthropic: Factory = (model, key) => {
           ? "unsupported"
           : "unverified";
     },
-    async extract({ image, page, maxTokens }, ctx) {
+    async extract({ image, page, maxTokens, context }, ctx) {
       const body = await request<{
         stop_reason: string;
         content?: Array<{ type: string; text?: string }>;
@@ -51,7 +51,7 @@ export const anthropic: Factory = (model, key) => {
                   data: image,
                 },
               },
-              { type: "text", text: "Page " + page },
+              { type: "text", text: "Page " + page + " " + context },
             ],
           },
         ],
