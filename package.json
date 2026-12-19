@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "check": "pnpm typecheck && pnpm test",
     "security": "pnpm check && sh scripts/check-secrets.sh && sh scripts/test-secret-guard.sh && pnpm audit --audit-level=low",
+    "drawings:serve": "node apps/api/src/drawing-server.ts",
     "dev": "pnpm --filter @bunyan/web dev",
     "build": "pnpm typecheck && pnpm --filter @bunyan/web build",
     "test:ui": "node scripts/test-dashboard.mjs && node scripts/test-ui.mjs && node scripts/test-boq.mjs",

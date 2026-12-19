@@ -45,7 +45,7 @@ import {
 } from "./bridge.ts";
 import { label, issueLabel } from "./labels.ts";
 import Editor from "./Editor.tsx";
-import { available } from "./vision.ts";
+import { apiOrigin, connect, health, type Health } from "./vision.ts";
 import { D, boq } from "../boq/store.ts";
 import "./style.css";
 function download(value: unknown, name: string) {
@@ -63,7 +63,73 @@ export default function Drawings({ t }: { t: Translate }) {
     [sessionsList, setSessions] = useState<Session[]>([]),
     [request, pending] = useState<Request>(),
     [running, progress] = useState(0),
-    [provider, status] = useState<boolean | null>(null);
+    [provider, status] = useState<Health | null>(null),
+    [useVision, enableVision] = useState(false);
+  const pass = useRef<HTMLInputElement>(null),
+    checkId = useRef(0);
+  const ready = provider?.state === "ready";
+  const messages: Record<Health["state"], string> = {
+    disabled: t(
+      "لم يُضبط عنوان خادم التحليل.",
+      "Analysis server not configured.",
+    ),
+    unreachable: t("تعذر الاتصال الآمن بالخادم.", "Secure connection failed."),
+    unauthorized: t(
+      "الخادم يطلب تصريح وصول صالحاً.",
+      "A valid access pass is required.",
+    ),
+    forbidden: t("غير مخوّل لهذا المشروع.", "Project access denied."),
+    limited: t(
+      "بلغت حد الطلبات. حاول لاحقاً.",
+      "Rate limit reached. Retry later.",
+    ),
+    offline: t(
+      "الخادم متصل والمزود غير متاح.",
+      "Server online. Provider unavailable.",
+    ),
+    model_missing: t("النموذج غير مثبت لدى المزود.", "Model not installed."),
+    unsupported: t(
+      "لم يؤكد المزود دعم النموذج للصور.",
+      "Vision capability not confirmed.",
+    ),
+    unconfigured: t(
+      "الخادم متصل دون نموذج مهيأ.",
+      "Server online. No model configured.",
+    ),
+    ready: t(
+      "النموذج يدعم الصور · ٦ صفحات بالدقيقة",
+      "Vision available · 6 pages/min",
+    ),
+  };
+  async function checkProvider() {
+    const id = ++checkId.current;
+    status(null);
+    const result = await health(
+      boq.projectId,
+      pass.current?.value.trim() ?? "",
+    );
+    if (id === checkId.current) {
+      status(result);
+      if (result.state !== "ready") enableVision(false);
+    }
+  }
+  async function authorizeVision() {
+    if (
+      !ready ||
+      !confirm(
+        t("إرسال صور جميع الصفحات إلى ", "Send all page images to ") +
+          apiOrigin +
+          "?",
+      )
+    )
+      throw new DOMException("Cancelled", "AbortError");
+    const read = await connect(boq.projectId, pass.current?.value.trim() ?? "");
+    if (!read) {
+      void checkProvider();
+      throw Error("503");
+    }
+    return read;
+  }
   const fresh = useRef("");
   const job = useRef<AbortController | null>(null);
   const [all, list] = useState<RecordSet[]>([]),
@@ -140,7 +206,7 @@ export default function Drawings({ t }: { t: Translate }) {
       }
     };
     window.addEventListener("storage", sync);
-    void available().then(status);
+    void checkProvider();
     return () => {
       window.removeEventListener("storage", sync);
       job.current?.abort();
@@ -258,8 +324,9 @@ export default function Drawings({ t }: { t: Translate }) {
     job.current = token;
     try {
       let data = empty(file.name);
-      if (file.name.toLowerCase().endsWith(".pdf"))
-        data = await analyzeFile(r, data, token.signal, false, progress);
+      const read = useVision && ready ? await authorizeVision() : null;
+      if (read || file.name.toLowerCase().endsWith(".pdf"))
+        data = await analyzeFile(r, data, token.signal, read, progress);
       else {
         await r.render(document.createElement("canvas"), 1);
         data.sheets = [
@@ -308,6 +375,7 @@ export default function Drawings({ t }: { t: Translate }) {
       throw error;
     } finally {
       progress(0);
+      if (useVision) void checkProvider();
     }
   }
   async function commit(next: Analysis, event: string, signal?: AbortSignal) {
@@ -436,18 +504,20 @@ export default function Drawings({ t }: { t: Translate }) {
         reader,
         structuredClone(data),
         token.signal,
-        visual,
+        visual ? await authorizeVision() : null,
         progress,
       );
       token.signal.throwIfAborted();
       await commit(
         next,
-        (visual ? "AI" : "PDF") + " · " + reader.pages,
+        (next.sheets?.some((s) => s.processing === "vision") ? "AI" : "Text") +
+          " · " +
+          reader.pages,
         token.signal,
       );
     } finally {
       progress(0);
-      if (visual) void available().then(status);
+      if (visual) void checkProvider();
     }
   }
   const selected = rows.filter((e) => ids.includes(e.element_id));
@@ -566,6 +636,57 @@ export default function Drawings({ t }: { t: Translate }) {
           )}
         </small>
       </section>
+      <section className="card planBar">
+        <strong>{t("طريقة التحليل عند الرفع", "Upload analysis")}</strong>
+        <label>
+          <input
+            type="checkbox"
+            checked={useVision && ready}
+            disabled={busy || !ready}
+            onChange={(ev) => enableVision(ev.target.checked)}
+          />
+          {t("إضافة التحليل البصري", "Include vision")}
+        </label>
+        <small>
+          {t(
+            "الافتراضي نصوص PDF محلياً وإدخال يدوي للصور.",
+            "Default: local PDF text and manual image review.",
+          )}
+        </small>
+        {apiOrigin && (
+          <>
+            <bdi>{apiOrigin}</bdi>
+            <label>
+              {t("تصريح الوصول المؤقت", "Temporary access pass")}
+              <input
+                type="password"
+                autoComplete="off"
+                ref={pass}
+                disabled={busy}
+                maxLength={2100}
+                onChange={() => {
+                  ++checkId.current;
+                  enableVision(false);
+                  status({ state: "unauthorized" });
+                }}
+              />
+            </label>
+            <button
+              disabled={busy || !provider}
+              onClick={() => void checkProvider()}
+            >
+              {t("تحديث حالة المزود", "Refresh provider status")}
+            </button>
+          </>
+        )}
+        <span role="status">
+          {provider
+            ? [messages[provider.state], provider.provider, provider.model]
+                .filter(Boolean)
+                .join(" · ")
+            : t("فحص الاتصال…", "Checking connection…")}
+        </span>
+      </section>
       {running > 0 && (
         <div className="planBar">
           <bdi>
@@ -632,41 +753,15 @@ export default function Drawings({ t }: { t: Translate }) {
               </button>
             )}
             <button
-              disabled={loading || !provider}
-              onClick={() => {
-                if (
-                  confirm(
-                    t(
-                      "إرسال صور جميع الصفحات لخادم التحليل المهيأ؟",
-                      "Send all page images to the configured analysis server?",
-                    ),
-                  )
-                )
-                  void run(() => scan(true));
-              }}
+              disabled={loading || !ready}
+              onClick={() => void run(() => scan(true))}
             >
               {t("تحليل بصري", "Vision analysis")}
             </button>
-            <small>
-              {provider === null
-                ? t("فحص المزود…", "Checking provider…")
-                : provider
-                  ? t(
-                      "تحليل بصري متاح · ٦ طلبات بالدقيقة",
-                      "Vision online · 6 requests/min",
-                    )
-                  : t(
-                      "التحليل البصري غير متاح. القراءة المحلية تقتصر على نصوص PDF.",
-                      "Vision unavailable. Local extraction uses PDF text only.",
-                    )}
-            </small>
             <button data-variant="primary" onClick={() => editor(blank(point))}>
               + {t("عنصر عند المؤشر", "Element at pin")}
             </button>
           </div>
-          <button onClick={() => void available().then(status)}>
-            {t("تحديث حالة المزود", "Refresh provider status")}
-          </button>
           <details open>
             <summary>
               {t("نتائج معالجة الصفحات", "Page processing results")}

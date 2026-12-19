@@ -1,7 +1,7 @@
 import { type Analysis, type Element } from "./schema.ts";
 import { type Mark, type Reader, titleBlock, pageIndex } from "./reader.ts";
 import { categories, missing } from "./bridge.ts";
-import { vision } from "./vision.ts";
+import { type VisionReader } from "./vision.ts";
 import { proof } from "./observations.ts";
 import { observations } from "./schedules.ts";
 import { resolve } from "./resolution.ts";
@@ -30,7 +30,7 @@ export async function analyzeFile(
   r: Reader,
   a: Analysis,
   signal: AbortSignal,
-  visual: boolean,
+  visual: VisionReader | null,
   progress: (n: number) => void,
 ) {
   const temp = document.createElement("canvas"),
@@ -38,12 +38,13 @@ export async function analyzeFile(
     index = [],
     metadata: NonNullable<Analysis["sheets"]> = [],
     systems = new Set<string>();
+  const requested = !!visual;
   for (let page = 1; page <= r.pages; page++) {
     signal.throwIfAborted();
     progress(page);
     let marks: Mark[] = [];
     let processing: NonNullable<Analysis["sheets"]>[number]["processing"] =
-      "text";
+      requested && !visual ? "fallback" : "text";
     let data: Analysis | null = null;
     try {
       marks =
@@ -64,10 +65,15 @@ export async function analyzeFile(
     signal.throwIfAborted();
     if (visual && processing === "text") {
       try {
-        data = await vision(temp, page, signal);
+        data = await visual(temp, page, signal);
         processing = "vision";
-      } catch {
+      } catch (error) {
         signal.throwIfAborted();
+        if (
+          error instanceof Error &&
+          ["401", "403", "503", "429"].includes(error.message)
+        )
+          visual = null;
         processing = "fallback";
       }
     }
