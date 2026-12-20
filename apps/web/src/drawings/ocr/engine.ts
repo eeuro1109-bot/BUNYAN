@@ -270,6 +270,14 @@ export async function scanOCR(
         }
       }
       if (prev !== -1) regions[prev] = region;
+      // Replace unreviewed readings of this region only after successful recognition.
+      if (region.state === "done" || region.state === "cached") {
+        const keep = words.filter(
+          (w) => w.region_id !== id || w.review !== "pending",
+        );
+        words.length = 0;
+        for (const w of keep) words.push(w);
+      }
       // Keep decisions from the earlier revision. A different reading remains a conflict.
       const lastLine = words.reduce(
         (n, w) => (w.region_id === id ? Math.max(n, w.line) : n),

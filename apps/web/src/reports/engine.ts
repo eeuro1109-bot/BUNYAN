@@ -1,3 +1,4 @@
+import { conflictIndex } from "../drawings/review.ts";
 import { contexts, evaluate } from "../drawings/validation/engine.ts";
 import { ruleName, severity, phase } from "../drawings/validation/Center.tsx";
 import { instanceKey } from "../drawings/spatial/review.ts";
@@ -46,22 +47,22 @@ export function report(
       scope.set(r.data.drawing.id, r);
   const sessionDocs = [...scope.values()].map((r) => r.data);
   const validation = contexts([...scope.values()], saved, boq.getBOQItems());
+  const computed = new Map<string, ReturnType<typeof calculate>>();
+  function takeoff(id: string) {
+    if (!computed.has(id)) computed.set(id, calculate(validation.get(id)!));
+    return computed.get(id);
+  }
   const rows = boq.getCategoryTotals().flatMap((g) =>
-    g.items
-      .filter((r) => {
-        if (r.calculatorId !== "drawing") return project;
-        if (latest.has(drawingId(r))) return true;
-        try {
-          const link = JSON.parse(r.inputs);
-          return project && link.deleted && link.session === session;
-        } catch {
-          return false;
-        }
-      })
-      .map((r, i) => ({
-        ...r,
-        number: g.category.code + "-" + String(i + 1).padStart(3, "0"),
-      })),
+    g.items.filter((r) => {
+      if (r.calculatorId !== "drawing") return project;
+      if (latest.has(drawingId(r))) return true;
+      try {
+        const link = JSON.parse(r.inputs);
+        return project && link.deleted && link.session === session;
+      } catch {
+        return false;
+      }
+    }),
   );
   const priced = rows.filter((r) => r.amount !== null);
   const settled = project && rows.length === boq.getBOQItems().length;
@@ -79,12 +80,13 @@ export function report(
       : (categories().find((c) => c.id === category)?.name[lang] ?? null);
   };
 
+  const marksByTag = conflictIndex(sessionDocs);
   const elements = docs.flatMap((a) =>
     a.extracted_elements.map((e) => ({
       a,
       e,
       name: a.drawing.sheet_number ?? a.drawing.file_name,
-      issues: conflicts(a, e, sessionDocs),
+      issues: conflicts(a, e, marksByTag),
     })),
   );
   const tag = t("العنصر", "Tag"),
@@ -520,9 +522,7 @@ export function report(
     elements.flatMap(({ a, name, e, issues }): Cell[][] => {
       if (e.review_status !== "approved" || issues.length) return [];
       try {
-        const q = calculate(
-          validation.get(instanceKey(a.drawing.id, e.element_id))!,
-        );
+        const q = takeoff(instanceKey(a.drawing.id, e.element_id));
         return q
           ? [
               [
@@ -569,7 +569,7 @@ export function report(
       num(r.net),
       num(r.supply),
       num(r.actual),
-      num(r.payment),
+      r.payment ? num(r.payment) : t("بانتظار اعتماد الدفع", "Payment pending"),
       num(r.price),
       num(r.amount),
     ]),
@@ -655,8 +655,7 @@ export function report(
       if (issues.length || e.review_status !== "approved") return [];
       try {
         return (
-          calculate(validation.get(instanceKey(a.drawing.id, e.element_id))!)
-            ?.materials ?? []
+          takeoff(instanceKey(a.drawing.id, e.element_id))?.materials ?? []
         ).map((m) => [
           name,
           e.tag_or_name,

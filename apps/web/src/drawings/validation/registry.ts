@@ -32,6 +32,7 @@ export type Context = Subject & {
   spatial: Spatial | undefined;
   stale: boolean;
   broken: boolean;
+  graphIssue: string;
   entries: BOQEntry[];
 };
 export type Outcome = {
@@ -89,7 +90,7 @@ export class Registry {
     return this.rules.get(id)?.name ?? [id, id];
   }
   evaluate(c: Context): Finding[] {
-    return Array.from(this.rules.values(), (rule) => {
+    const findings = Array.from(this.rules.values(), (rule) => {
       const { id, version, level, reference: r } = rule;
       const documented =
         r?.status === "verified" &&
@@ -134,6 +135,21 @@ export class Registry {
           (!!rule.required && out.status === "NotEvaluated"),
       };
     });
+    const coverage = findings.find((f) => f.id === "R01");
+    if (coverage) {
+      const evaluated = findings.filter(
+        (f) =>
+          f.level === "Specification" &&
+          f.id !== "R01" &&
+          !["NotEvaluated", "NotApplicable"].includes(f.status),
+      );
+      if (evaluated.length) {
+        coverage.status = "Information";
+        coverage.detail = evaluated.map((f) => f.id).join(", ");
+        coverage.source = evaluated.map((f) => f.source).join(" · ");
+      }
+    }
+    return findings;
   }
 }
 export const registry = new Registry();

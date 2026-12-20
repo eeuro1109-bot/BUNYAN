@@ -28,7 +28,9 @@ export function dimensions({ e }: Context) {
     )
       return result("Error", k);
     if (
-      /HV$|^(occupied|wall|bedding|voidVolumeM3|landingVolumeM3)$/.test(k)
+      /^work(Left|Right|Front|Back)M$|HV$|^(occupied|wall|bedding|voidVolumeM3|landingVolumeM3)$/.test(
+        k,
+      )
         ? n < 0
         : /M[23]?$/.test(k)
           ? n <= 0
@@ -89,12 +91,38 @@ export function openings({ e }: Context) {
     [e.element_type, e.additional_properties.variant].join(" "),
   );
   const h = slab ? width : height;
-  if (!length || !h || !e.count)
-    return result("NotEvaluated", "opening_bounds");
+  if (!length || !h || !e.count) return result("Error", "opening_bounds");
+  const bounds: {
+    copy: number;
+    x: InstanceType<typeof D>;
+    y: InstanceType<typeof D>;
+    right: InstanceType<typeof D>;
+    top: InstanceType<typeof D>;
+  }[] = [];
   let total = new D(0);
   for (const o of e.openings) {
     if (!o.width || !o.height || !o.count || o.width > length || o.height > h)
       return result("Error", "opening_bounds");
+    const copy = o.copy ?? (e.count === 1 ? 1 : null);
+    if (o.x == null || o.y == null || !copy || copy > e.count || o.count !== 1)
+      return result("Error", "opening_position");
+    const x = new D(o.x),
+      y = new D(o.y),
+      right = x.plus(o.width),
+      top = y.plus(o.height);
+    if (right.gt(length) || top.gt(h)) return result("Error", "opening_bounds");
+    if (
+      bounds.some(
+        (b) =>
+          b.copy === copy &&
+          x.lt(b.right) &&
+          right.gt(b.x) &&
+          y.lt(b.top) &&
+          top.gt(b.y),
+      )
+    )
+      return result("Error", "opening_overlap");
+    bounds.push({ copy, x, y, right, top });
     total = total.add(new D(o.width).mul(o.height).mul(o.count));
   }
   return total.gt(new D(length).mul(h).mul(e.count))

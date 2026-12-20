@@ -16,7 +16,51 @@ import { quantityRule } from "@bunyan/calculations";
 const rules = Object.values(calculationUnits)
   .filter((u) => u !== "ratio" && u !== "boq.ls")
   .map((u) => quantityRule(u, 1));
-export const library = createLibrary({ formulas: rules });
+type Base = ReturnType<typeof createLibrary>;
+type Addition =
+  | { kind: "category"; data: Parameters<Base["addCategory"]>[0] }
+  | { kind: "item"; data: Parameters<Base["addItem"]>[0] };
+export let library = createLibrary({ formulas: rules });
+export let catalogueVersion = 0;
+export function openCatalogue(scope: string) {
+  const key = "bunyan.library:" + encodeURIComponent(scope);
+  const base = createLibrary({ formulas: rules });
+  const raw = localStorage.getItem(key);
+  const additions: Addition[] = raw === null ? [] : JSON.parse(raw);
+  function apply(target: Base, a: Addition) {
+    if (a.kind === "category") return target.addCategory(a.data);
+    if (a.kind === "item") return target.addItem(a.data);
+    throw Error("Unknown definition");
+  }
+  for (const a of additions) apply(base, a);
+  catalogueVersion = additions.length;
+  let saved = raw;
+  function save(a: Addition) {
+    if (localStorage.getItem(key) !== saved) throw Error("Reload catalogue");
+    const check = createLibrary({ formulas: rules });
+    for (const old of additions) apply(check, old);
+    apply(check, a);
+    const next = JSON.stringify([...additions, a]);
+    localStorage.setItem(key, next);
+    saved = next;
+    additions.push(a);
+    catalogueVersion++;
+  }
+  library = {
+    ...base,
+    addCategory(data) {
+      save({ kind: "category", data });
+      return base.addCategory(data);
+    },
+    addItem(data) {
+      save({ kind: "item", data });
+      return base.addItem(data);
+    },
+  };
+}
+export function allCategories(parent: string | null = null): Category[] {
+  return library.children(parent).flatMap((c) => [c, ...allCategories(c.id)]);
+}
 
 export function ruleFor(unit: UnitId) {
   return rules.find(

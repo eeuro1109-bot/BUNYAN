@@ -156,10 +156,17 @@ export function server(
         });
         res.end(code === 204 ? undefined : JSON.stringify(data));
       };
+      const identity = req.url === "/api/drawings/identity";
       const health = req.url === "/api/drawings/health";
       const access = req.url === "/api/drawings/knowledge/access";
       const validation = req.url === "/api/drawings/validation";
-      if (!validation && !access && !health && req.url !== "/api/drawings")
+      if (
+        !identity &&
+        !validation &&
+        !access &&
+        !health &&
+        req.url !== "/api/drawings"
+      )
         return finish(404);
       if (req.headers.origin !== config.origin) return finish(403);
       res.setHeader("Vary", "Origin");
@@ -179,6 +186,14 @@ export function server(
       if (req.method !== "POST") return finish(405);
       const subject = authenticate(config, req.headers.authorization);
       if (!subject) return finish(401);
+      if (identity) {
+        if (!check(subject.user)) return finish(429);
+        return finish(200, {
+          user: subject.user,
+          project: decodeURIComponent(subject.project),
+          expires: subject.expires,
+        });
+      }
       if (req.headers["x-drawing-project"] !== subject.project)
         return finish(403);
       if (validation) {

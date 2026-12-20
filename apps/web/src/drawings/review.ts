@@ -3,42 +3,71 @@ import { fields } from "./schema.ts";
 const key = (s: string | null) =>
   s?.normalize("NFKC").toLowerCase().replace(/\s/g, "") ?? "";
 export function identity(a: Analysis, e: Element) {
+  const instance = e.additional_properties.instanceId;
+  if (typeof instance === "string" && instance.trim())
+    return JSON.stringify(["instance", instance.trim()]);
   return JSON.stringify([
+    ...["axis", "grid", "location", "zone"].map((k) =>
+      key(String(e.additional_properties[k] ?? "")),
+    ),
     key(e.floor_level ?? a.drawing.floor_level),
     key(e.tag_or_name),
   ]);
 }
-export function conflicts(a: Analysis, e: Element, all: Analysis[]) {
-  const issues: string[] = [];
-  if (!e.tag_or_name || e.review_status === "rejected") return issues;
+// A repeated mark is a review candidate, never a unique posting identifier.
+export function postingIdentity(a: Analysis, e: Element) {
+  const instance = e.additional_properties.instanceId;
+  return typeof instance === "string" && instance.trim()
+    ? identity(a, e)
+    : JSON.stringify(["source", a.drawing.id, e.element_id]);
+}
+export function conflictIndex(all: Analysis[]) {
+  const byMark = new Map<string, { other: Analysis; f: Element }[]>();
   for (const other of all)
     for (const f of other.extracted_elements) {
-      if (
-        (other.drawing.id === a.drawing.id && f.element_id === e.element_id) ||
-        f.review_status === "rejected" ||
-        identity(a, e) !== identity(other, f)
-      )
-        continue;
-      const values = (v: Element): Record<string, unknown> => ({
-        ...v.additional_properties,
-        ...v.dimensions_m,
-        count: v.count,
-        material_spec: v.material_spec,
-        library_item_id: v.library_item_id,
-      });
-      const x = values(e),
-        y = values(f);
-      const diff = Object.keys(x).filter(
-        (k) => x[k] != null && y[k] != null && String(x[k]) !== String(y[k]),
-      );
-      issues.push(
-        [
-          other.drawing.sheet_number ?? other.drawing.file_name,
-          f.source_references[0]?.page,
-          diff.join(", ") || "×2",
-        ].join(" · "),
-      );
+      if (!f.tag_or_name || f.review_status === "rejected") continue;
+      const id = identity(other, f),
+        group = byMark.get(id) ?? [];
+      group.push({ other, f });
+      byMark.set(id, group);
     }
+  return byMark;
+}
+export function conflicts(
+  a: Analysis,
+  e: Element,
+  all: Analysis[] | ReturnType<typeof conflictIndex>,
+) {
+  const issues: string[] = [];
+  if (!e.tag_or_name || e.review_status === "rejected") return issues;
+  const index = Array.isArray(all) ? conflictIndex(all) : all;
+  for (const { other, f } of index.get(identity(a, e)) ?? []) {
+    if (
+      (other.drawing.id === a.drawing.id && f.element_id === e.element_id) ||
+      f.review_status === "rejected" ||
+      identity(a, e) !== identity(other, f)
+    )
+      continue;
+    const values = (v: Element): Record<string, unknown> => ({
+      ...v.additional_properties,
+      ...v.dimensions_m,
+      count: v.count,
+      material_spec: v.material_spec,
+      library_item_id: v.library_item_id,
+    });
+    const x = values(e),
+      y = values(f);
+    const diff = Object.keys(x).filter(
+      (k) => x[k] != null && y[k] != null && String(x[k]) !== String(y[k]),
+    );
+    issues.push(
+      [
+        other.drawing.sheet_number ?? other.drawing.file_name,
+        f.source_references[0]?.page,
+        diff.join(", ") || "×2",
+      ].join(" · "),
+    );
+  }
   return issues;
 }
 export function uncertain(e: Element) {

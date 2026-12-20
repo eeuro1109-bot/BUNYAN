@@ -142,7 +142,12 @@ const editable = (e: Element) =>
   !e.field_evidence.some(
     (f) => f.method === "manual" || f.method === "measured",
   );
-export function resolve(a: Analysis, observations: Element[], marks: Mark[]) {
+export function resolve(
+  a: Analysis,
+  observations: Element[],
+  marks: Mark[],
+  refreshed?: (f: Element["field_evidence"][number]) => boolean,
+) {
   // Matching tags identify a family, not a physical location.
   function sameSite(v: Element, e: Element) {
     return (
@@ -162,6 +167,29 @@ export function resolve(a: Analysis, observations: Element[], marks: Mark[]) {
     if (!byTag.has(k)) byTag.set(k, []);
     byTag.get(k)!.push(e);
   };
+  // Retire only machine observations replaced by a successful read of the same scope.
+  if (refreshed) {
+    const anchor = (e: Element) =>
+      JSON.stringify([key(e.tag_or_name ?? ""), e.source_references[0]]);
+    const fresh = new Map<string, Element[]>();
+    for (const e of observations) {
+      const k = anchor(e),
+        list = fresh.get(k) ?? [];
+      list.push(e);
+      fresh.set(k, list);
+    }
+    a.extracted_elements = a.extracted_elements.filter((e) => {
+      if (
+        !editable(e) ||
+        !e.field_evidence.length ||
+        !e.field_evidence.every(refreshed)
+      )
+        return true;
+      const match = fresh.get(anchor(e))?.shift();
+      if (match) match.element_id = e.element_id;
+      return false;
+    });
+  }
   // Re-index untouched legacy fragments too, keeping the first stored ID.
   const prior = a.extracted_elements.filter(
     (e) => editable(e) && !!e.tag_or_name,

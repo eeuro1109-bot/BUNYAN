@@ -172,7 +172,18 @@ export function path(
       }
       if (pts.length > 20000) throw Error("DXF path limit");
     }
-    if (g.has(43) && m === world) measures.constantWidth = num(g, 43);
+    if (g.has(43)) {
+      const sx = length(m[0]),
+        sy = length(m[1]);
+      const dot = m[0].reduce((sum, v, i) => sum + v * m[1][i]!, 0);
+      if (
+        sx > 0 &&
+        Math.abs(sx - sy) <= sx * 1e-9 &&
+        Math.abs(dot) <= sx * sy * 1e-9
+      )
+        measures.constantWidth = num(g, 43) * sx;
+      else conflict = true;
+    }
   } else if (type === "DIMENSION") {
     const kind = flags & 15;
     if (g.has(42)) measures.recorded = num(g, 42);

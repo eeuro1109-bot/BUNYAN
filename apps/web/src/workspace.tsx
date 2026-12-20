@@ -44,7 +44,7 @@ const Footings = lazy(() => import("./clearing/Footings.tsx"));
 const Soil = lazy(() => import("./clearing/Topsoil.tsx"));
 const Clearing = lazy(() => import("./clearing/Calculator.tsx"));
 import { construction } from "./boq/adapters.ts";
-import { boq } from "./boq/store.ts";
+import { boq, openWorkspace } from "./boq/store.ts";
 const Drawings = lazy(() => import("./drawings/Drawings.tsx"));
 const Reports = lazy(() => import("./reports/Reports.tsx"));
 const Boq = lazy(() => import("./boq/Boq.tsx"));
@@ -228,9 +228,29 @@ function TopBar({
           <Bell />
         </button>
         <button
-          disabled
           className="account"
-          title={placeholder(t("الحساب", "Account"))}
+          title={boq.user + " · " + boq.projectId}
+          aria-label={t("تبديل نطاق العمل", "Switch workspace")}
+          onClick={() => {
+            if (boq.user !== "local" || backend) {
+              if (confirm(t("إنهاء الجلسة؟", "End session?")))
+                location.reload();
+              return;
+            }
+            const name = prompt(
+              t(
+                "معرف المشروع المحلي · اتركه فارغاً لمساحة العمل الأصلية. احفظ التعديلات قبل التبديل.",
+                "Local project ID · blank for original workspace. Save edits before switching.",
+              ),
+              boq.projectId,
+            );
+            if (name === null || name.length > 128) return;
+            sessionStorage.setItem(
+              "bunyan.local.project",
+              name.trim() || "workspace",
+            );
+            location.reload();
+          }}
         >
           <UserRound />
         </button>
@@ -333,7 +353,7 @@ function Workspace() {
                 }
               >
                 {route.path === "/drawings" ? (
-                  <Drawings t={t} />
+                  <Drawings t={t} accessPass={accessPass} />
                 ) : route.path === "/reports" ? (
                   <Reports t={t} />
                 ) : route.path === "/takeoff/masonry" ? (
@@ -428,4 +448,100 @@ function Workspace() {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<Workspace />);
+declare const __DRAWING_API_ORIGIN__: string;
+const backend = __DRAWING_API_ORIGIN__;
+let accessPass = "";
+function Start() {
+  const [ready, setReady] = useState(false),
+    [failed, fail] = useState(false),
+    [busy, wait] = useState(false);
+  useLayoutEffect(() => {
+    if (backend) return;
+    try {
+      const project =
+        sessionStorage.getItem("bunyan.local.project") || "workspace";
+      openWorkspace(
+        project,
+        "local",
+        project === "workspace" ? project : JSON.stringify(["local", project]),
+      );
+      setReady(true);
+    } catch {
+      fail(true);
+    }
+  }, []);
+  if (ready) return <Workspace />;
+  return (
+    <main dir="rtl">
+      <Card>
+        <h2>BUNYAN</h2>
+        {backend && (
+          <form
+            onSubmit={async (ev) => {
+              ev.preventDefault();
+              const pass = String(
+                new FormData(ev.currentTarget).get("pass") ?? "",
+              ).trim();
+              wait(true);
+              try {
+                if (
+                  !window.isSecureContext ||
+                  (!backend.startsWith("https://") && !import.meta.env.DEV)
+                )
+                  throw Error();
+                const response = await fetch(
+                  backend + "/api/drawings/identity",
+                  {
+                    method: "POST",
+                    credentials: "omit",
+                    redirect: "error",
+                    headers: { Authorization: "Bearer " + pass },
+                    signal: AbortSignal.timeout(10000),
+                  },
+                );
+                if (!response.ok) throw Error();
+                const { project, user, expires } = await response.json();
+                if (
+                  typeof project !== "string" ||
+                  !project ||
+                  typeof user !== "string" ||
+                  !user ||
+                  !Number.isSafeInteger(expires) ||
+                  expires <= Date.now()
+                )
+                  throw Error();
+                openWorkspace(
+                  project,
+                  user,
+                  JSON.stringify([backend, user, project]),
+                );
+                accessPass = pass;
+                setTimeout(
+                  () => location.reload(),
+                  Math.min(expires - Date.now(), 2147483647),
+                );
+                setReady(true);
+              } catch {
+                fail(true);
+              } finally {
+                wait(false);
+              }
+            }}
+          >
+            <label>
+              تصريح المشروع · Project pass{" "}
+              <input type="password" name="pass" required autoComplete="off" />
+            </label>
+            <Button disabled={busy} type="submit">
+              دخول · Open
+            </Button>
+          </form>
+        )}
+        {failed && (
+          <p role="alert">تعذّر فتح مساحة العمل · Workspace unavailable</p>
+        )}
+      </Card>
+    </main>
+  );
+}
+createRoot(document.getElementById("root")!).render(<Start />);

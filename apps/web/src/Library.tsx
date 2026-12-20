@@ -1,5 +1,12 @@
+import { earthRoutes } from "./earth-routes.ts";
 import { useState, useRef, useLayoutEffect } from "react";
-import type { Category, Item } from "@bunyan/boq-library";
+import {
+  earthworksDivision,
+  concreteWorks,
+  masonryWorks,
+  type Category,
+  type Item,
+} from "@bunyan/boq-library";
 import { units } from "@bunyan/units";
 import {
   Button,
@@ -192,8 +199,8 @@ export default function Library({ t, locale }: Props) {
       {current && (
         <p>
           {t(
-            "الإضافات مؤقتة في هذه الصفحة وتُفقد عند إعادة تحميلها أو إغلاقها.",
-            "Changes stay in memory and are lost when you reload or close this tab.",
+            "تُحفظ إضافات المكتبة محلياً في نطاق العمل الحالي.",
+            "Additions are saved locally in the active workspace.",
           )}
         </p>
       )}
@@ -207,74 +214,13 @@ export default function Library({ t, locale }: Props) {
         />
       ) : (
         <>
-          {current?.code === "02" && (
-            <>
-              <a href="#/takeoff/compaction" className="card">
-                <Layers />{" "}
-                {t(
-                  "حدل التربة والانتفاخ والانكماش",
-                  "Soil compaction, swell & shrinkage",
-                )}{" "}
-                <ChevronRight />
+          {current?.id === earthworksDivision.id &&
+            earthRoutes.map((r) => (
+              <a href={"#" + r.path} key={r.path} className="card">
+                <Layers /> {t(r.label[0], r.label[1])} <ChevronRight />
               </a>
-              <a href="#/takeoff/grading" className="card">
-                <Layers />{" "}
-                {t("تسوية الموقع والقطع والردم", "Site grading & cut and fill")}{" "}
-                <ChevronRight />
-              </a>
-              <a href="#/takeoff/subbase" className="card">
-                <Layers />{" "}
-                {t("الردم بالسبيس والحصى", "Subbase & gravel filling")}{" "}
-                <ChevronRight />
-              </a>
-              <a href="#/takeoff/imported" className="card">
-                <Layers /> {t("الردم بالتربة المستوردة", "Imported fill")}{" "}
-                <ChevronRight />
-              </a>
-              <a href="#/takeoff/underfloor" className="card">
-                <Layers /> {t("الردم تحت الأرضيات", "Underfloor backfilling")}{" "}
-                <ChevronRight />
-              </a>
-              <a href="#/takeoff/backfill" className="card">
-                <Layers /> {t("الردم حول الأسس", "Foundation backfilling")}{" "}
-                <ChevronRight />
-              </a>
-              <a href="#/takeoff/rock" className="card">
-                <Layers /> {t("الحفريات الصخرية", "Rock excavation")}{" "}
-                <ChevronRight />
-              </a>
-              <a href="#/takeoff/bulk" className="card">
-                <Layers />{" "}
-                {t("الحفريات العامة والكتلية", "General & bulk excavation")}{" "}
-                <ChevronRight />
-              </a>
-              <a href="#/takeoff/trench" className="card">
-                <Layers />{" "}
-                {t("حفريات الخنادق والأنابيب", "Trench & pipeline excavation")}{" "}
-                <ChevronRight />
-              </a>
-              <a href="#/takeoff/raft" className="card">
-                <Layers />{" "}
-                {t("حفريات الأسس الحصيرية", "Raft foundation excavation")}{" "}
-                <ChevronRight />
-              </a>
-              <a href="#/takeoff/strip" className="card">
-                <Layers />{" "}
-                {t("حفريات الأسس الشريطية", "Strip footing excavation")}{" "}
-                <ChevronRight />
-              </a>
-              <a href="#/takeoff/footings" className="card">
-                <Layers />{" "}
-                {t("حفريات الأسس المنفصلة", "Isolated footing excavation")}{" "}
-                <ChevronRight />
-              </a>
-              <a href="#/takeoff/topsoil" className="card">
-                <Layers /> {t("إزالة التربة السطحية", "Topsoil stripping")}{" "}
-                <ChevronRight />
-              </a>
-            </>
-          )}
-          {current?.code === "02" && (
+            ))}
+          {current?.id === earthworksDivision.id && (
             <a href="#/takeoff" className="card">
               <Layers />{" "}
               {t(
@@ -284,22 +230,28 @@ export default function Library({ t, locale }: Props) {
               <ChevronRight />
             </a>
           )}
-          {current?.code === "06" && (
+          {current?.id === masonryWorks.categoryId && (
             <a className="card" href="#/takeoff/masonry">
               <Layers />
               {t(
-                "حاسبة الطابوق والكتل البنائية · 8 بنود",
-                "Masonry calculator · 8 items",
+                "حاسبة الطابوق والكتل البنائية · " +
+                  masonryWorks.items.length +
+                  " بنود",
+                "Masonry calculator · " + masonryWorks.items.length + " items",
               )}
               <ChevronRight />
             </a>
           )}
-          {current?.code === "04" && (
+          {current?.id === concreteWorks.categoryId && (
             <a className="card" href="#/takeoff/concrete">
               <Layers />{" "}
               {t(
-                "حاسبة الأعمال الخرسانية · 12 بنداً",
-                "Concrete calculator · 12 items",
+                "حاسبة الأعمال الخرسانية · " +
+                  concreteWorks.items.length +
+                  " بنداً",
+                "Concrete calculator · " +
+                  concreteWorks.items.length +
+                  " items",
               )}{" "}
               <ChevronRight />
             </a>
@@ -321,7 +273,10 @@ export default function Library({ t, locale }: Props) {
             ))}
           </div>
           {current &&
-            (!["04", "06"].includes(current.code) || items.length > 0) && (
+            (![concreteWorks.categoryId, masonryWorks.categoryId].some(
+              (id) => id === current.id,
+            ) ||
+              items.length > 0) && (
               <>
                 <h3>
                   {t("البنود", "Items")} ({items.length})

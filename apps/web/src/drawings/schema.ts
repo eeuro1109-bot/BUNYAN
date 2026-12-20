@@ -97,6 +97,9 @@ export const element = z.strictObject({
       z.strictObject({
         width: measure,
         height: measure,
+        x: z.number().nonnegative().optional(),
+        y: z.number().nonnegative().optional(),
+        copy: z.int().positive().optional(),
         count: z.int().positive().nullable(),
         kind: maybe,
       }),

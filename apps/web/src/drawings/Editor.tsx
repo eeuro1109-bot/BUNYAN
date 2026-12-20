@@ -275,6 +275,12 @@ export default function Editor({
           )}{" "}
           · JSON
         </summary>
+        <p>
+          {t(
+            "لكل فتحة أدخل x وy بالمتر من ركن الوجه، وcopy لرقم النسخة بدءاً من 1، وcount بقيمة 1.",
+            "Enter each opening separately with x/y offsets in metres from the face corner, copy index starting at 1 and count 1.",
+          )}
+        </p>
         {Object.entries({
           geometry: initial.geometry,
           openings: initial.openings,

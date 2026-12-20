@@ -9,7 +9,7 @@ import {
 } from "../../web/src/drawings/validation/engine.ts";
 import { key } from "../../web/src/drawings/spatial/model.ts";
 import { calculate } from "../../web/src/drawings/bridge.ts";
-import { identity } from "../../web/src/drawings/review.ts";
+import { postingIdentity } from "../../web/src/drawings/review.ts";
 import { derive } from "../../web/src/boq/store.ts";
 import type { authenticate } from "./drawing-access.ts";
 const hash = (value: unknown) =>
@@ -42,6 +42,26 @@ export async function authorize(
     project,
     session,
   );
+  // Bind approvals to the whole reviewed source set. Review-only saves
+  // advance archive versions but do not change the engineering evidence.
+  const manifest = hash([
+    body.rows
+      .map(({ data, hash, edition, pages }) => ({
+        hash,
+        edition,
+        pages,
+        data: {
+          ...data,
+          extracted_elements: data.extracted_elements.map((e) => ({
+            ...e,
+            review_status: e.review_status === "rejected" ? "rejected" : null,
+            calculation_status: null,
+          })),
+        },
+      }))
+      .sort((a, b) => a.data.drawing.id.localeCompare(b.data.drawing.id)),
+    { ...body.spatial, files: undefined },
+  ]);
   const all = contexts(body.rows, body.spatial, []);
   const { file, ids, action } = body;
   const at = new Date().toISOString(),
@@ -58,6 +78,7 @@ export async function authorize(
       ? derive({ ...entry, id, created: at, modified: at })
       : null;
     const fingerprint = hash([
+      manifest,
       c.a.drawing,
       c.a.cad,
       { ...c.e, calculation_status: null },
@@ -72,11 +93,15 @@ export async function authorize(
     const audit = JSON.stringify(
       gate.findings.map((f) => [f.id, f.version, f.status]),
     );
-    const claims = [hash(["element", k]), hash(["record", identity(c.a, c.e)])];
+    const claims = [
+      hash(["element", file, k]),
+      hash(["record", postingIdentity(c.a, c.e)]),
+    ];
     const scopes = scopeKeys(c.e).map(hash);
     return {
       k,
       fingerprint,
+      row,
       audit,
       claims,
       scopes,
@@ -96,15 +121,62 @@ export async function authorize(
  CREATE TABLE IF NOT EXISTS posted_source(project TEXT,claim TEXT,receipt TEXT, fingerprint TEXT, PRIMARY KEY(project,claim));
  CREATE TABLE IF NOT EXISTS posted_scope(project TEXT, scope TEXT, item TEXT, integrated INTEGER, includes_item TEXT);
  CREATE INDEX IF NOT EXISTS scope_index ON posted_scope(project,scope);
+ CREATE TABLE IF NOT EXISTS drawing_revision(project TEXT, session TEXT,file TEXT,revision INTEGER,digest TEXT,PRIMARY KEY(project,session,file));
+ CREATE TABLE IF NOT EXISTS drawing_post(receipt TEXT PRIMARY KEY,project TEXT NOT NULL,entry TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS drawing_manifest(project TEXT,session TEXT,manifest TEXT,receipt TEXT,PRIMARY KEY(project,session));
  BEGIN IMMEDIATE`);
+    const revision = db.prepare(
+      "SELECT revision,digest FROM drawing_revision WHERE project=? AND session=? AND file=?",
+    );
+    const pin = db.prepare(
+      "INSERT OR REPLACE INTO drawing_revision VALUES(?,?,?,?,?)",
+    );
+    for (const row of body.rows) {
+      const source = row.data.drawing.id;
+      const old = revision.get(project, session, source);
+      if (
+        old &&
+        (Number(old.revision) > row.version || old.digest !== row.hash)
+      )
+        throw Error("Stale drawing");
+      if (action === "approve")
+        pin.run(project, session, source, row.version, row.hash);
+      else if (!old) throw Error("Unreviewed drawing");
+    }
+    const pinned = db
+      .prepare(
+        "SELECT manifest FROM drawing_manifest WHERE project=? AND session=?",
+      )
+      .get(project, session);
+    if (action === "approve") {
+      db.prepare("INSERT OR REPLACE INTO drawing_manifest VALUES(?,?,?,?)").run(
+        project,
+        session,
+        manifest,
+        id,
+      );
+    } else if (pinned?.manifest !== manifest) throw Error("Review");
+    let entry: string | undefined;
     for (const x of checks) {
       if (action === "post") {
         const prev = db
           .prepare(
-            "SELECT fingerprint FROM validation_log WHERE project=? AND session=? AND file=? AND element=? AND action='approve' ORDER BY seq DESC LIMIT 1",
+            "SELECT fingerprint,receipt FROM validation_log WHERE project=? AND session=? AND file=? AND element=? AND action='approve' ORDER BY seq DESC LIMIT 1",
           )
           .get(project, session, file, x.k);
-        if (prev?.fingerprint !== x.fingerprint) throw Error();
+        if (
+          !body.approval ||
+          prev?.receipt !== body.approval ||
+          prev.fingerprint !== x.fingerprint
+        )
+          throw Error();
+        // Honour pre-migration receipts even when the old claim omitted the file ID.
+        if (
+          db
+            .prepare("SELECT 1 FROM posted_source WHERE project=? AND claim=?")
+            .get(project, hash(["element", x.k]))
+        )
+          throw Error("Legacy posting");
         const existing = db
           .prepare(
             "SELECT receipt,fingerprint FROM posted_source WHERE project=? AND claim=?",
@@ -122,9 +194,16 @@ export async function authorize(
             )
             .get(existing.receipt, project, session, file, x.k);
           if (!original || original.actor !== user) throw Error();
+          const stored = db
+            .prepare(
+              "SELECT entry FROM drawing_post WHERE project=? AND receipt=?",
+            )
+            .get(project, existing.receipt);
+          if (typeof stored?.entry !== "string") throw Error("Receipt");
           db.exec("COMMIT");
           return {
             user,
+            entry: stored.entry,
             at: original.recorded,
             id: existing.receipt,
             action,
@@ -133,6 +212,13 @@ export async function authorize(
             session,
           };
         }
+        if (!x.row) throw Error("Missing item");
+        entry = JSON.stringify(x.row);
+        db.prepare("INSERT INTO drawing_post VALUES(?,?,?)").run(
+          id,
+          project,
+          entry,
+        );
         for (const claim of x.claims)
           db.prepare("INSERT INTO posted_source VALUES (?,?,?,?)").run(
             project,
@@ -179,7 +265,7 @@ export async function authorize(
       );
     }
     db.exec("COMMIT");
-    return { user, at, id, action, file, ids, session };
+    return { user, at, id, action, file, ids, session, entry };
   } finally {
     db.close();
   }

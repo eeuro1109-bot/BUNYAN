@@ -129,8 +129,9 @@ export function calibrate(
   for (const note of notes.filter((n) => inside(area, n))) {
     if (!note.ratio) nts = true;
     else if (
+      v.source === "pdf-vector" &&
       Math.abs((note.ratio * 0.0254) / 72 - factor) * span(v, ref) >
-      (tolerance + 1e-8) * factor
+        (tolerance + 1e-8) * factor
     )
       conflicts.push(note.origin + " · " + note.text.slice(0, 160));
   }

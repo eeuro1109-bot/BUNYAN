@@ -1,3 +1,4 @@
+import { allCategories, openCatalogue } from "../library/catalog.ts";
 import { z } from "zod";
 import { Decimal } from "decimal.js";
 import { divisions, type Category } from "@bunyan/boq-library";
@@ -83,7 +84,13 @@ export function derive(raw: unknown) {
   )
     throw Error("Invalid quantity or payment evidence");
   const supply = net.mul(new D(x.waste).plus(100)).div(100);
-  const payment = x.payable ?? str(net);
+  const pending =
+    x.calculatorId === "drawing" &&
+    x.source !== "override" &&
+    (x.payable === null ||
+      (x.payable === "0" && x.reason === "Pending contractual approval"));
+  if (pending) x.payable = null;
+  const payment = pending ? "" : (x.payable ?? str(net));
   if (
     !Object.hasOwn(referenceStates, x.status) ||
     (x.status === "verified" &&
@@ -108,7 +115,8 @@ export function derive(raw: unknown) {
     net: str(net),
     supply: str(supply),
     payment,
-    amount: x.price === null ? null : str(new D(payment).mul(x.price)),
+    amount:
+      pending || x.price === null ? null : str(new D(payment).mul(x.price)),
   };
 }
 export type BOQEntry = ReturnType<typeof derive>;
@@ -117,15 +125,13 @@ export function materialTotals(rows: BOQEntry[]) {
     string,
     { name: string; unit: UnitId; spec: string; net: Decimal; supply: Decimal }
   >();
+  const components = new Set<string>();
   for (const x of rows)
+    for (const m of x.materials)
+      if (m.assembly && m.role === "component") components.add(m.assembly);
+  for (const x of rows) {
     for (const m of x.materials) {
-      if (
-        m.assembly &&
-        m.role === "composite" &&
-        x.materials.some(
-          (c) => c.assembly === m.assembly && c.role === "component",
-        )
-      )
+      if (m.assembly && m.role === "composite" && components.has(m.assembly))
         continue;
       const info = lookup(m.unit);
       const target =
@@ -157,6 +163,7 @@ export function materialTotals(rows: BOQEntry[]) {
       g.supply = g.supply.plus(normalized(m.supplyQuantity));
       groups.set(key, g);
     }
+  }
   return [...groups.values()];
 }
 export function ordered(
@@ -203,9 +210,12 @@ const sourceKey = (x: NewEntry) =>
 export function createBOQ(
   projectId = "workspace",
   storage?: Storage,
-  categories: readonly Category[] = divisions,
+  source: readonly Category[] | typeof allCategories = divisions,
+  storageScope = projectId,
+  user = "local",
 ) {
-  const key = "bunyan.boq:" + encodeURIComponent(projectId);
+  const categories = () => (typeof source === "function" ? source() : source);
+  const key = "bunyan.boq:" + encodeURIComponent(storageScope);
   let rows: BOQEntry[] = [],
     log: z.infer<typeof history> = [],
     settings: Meta = {
@@ -224,15 +234,12 @@ export function createBOQ(
   let revision = 0,
     warning = "";
   function validate(list: unknown[]) {
-    const seen = new Set<string>();
+    const seen = new Set<string>(),
+      allowed = new Set(categories().map((c) => c.id));
     return list.map((raw) => {
       const x = derive(raw),
         k = sourceKey(x);
-      if (
-        !categories.some((c) => c.id === x.categoryId) ||
-        seen.has(x.id) ||
-        (k && seen.has(k))
-      )
+      if (!allowed.has(x.categoryId) || seen.has(x.id) || (k && seen.has(k)))
         throw Error("Duplicate or unknown category");
       seen.add(x.id);
       if (k) seen.add(k);
@@ -274,22 +281,32 @@ export function createBOQ(
     saveUndo = true,
   ) {
     const valid = validate(next);
+    const events = [{ at: now(), event }, ...log];
+    try {
+      if (warning === "restore") throw Error("Recovery required");
+      storage?.setItem(
+        key,
+        JSON.stringify({
+          version: 2,
+          rows: valid,
+          settings: info,
+          log: events,
+        }),
+      );
+      if (storage && warning === "save") warning = "";
+    } catch {
+      if (warning !== "restore") warning = "save";
+      revision++;
+      listeners.forEach((fn) => fn());
+      throw Error("BOQ persistence failed");
+    }
     if (saveUndo) {
       undoStack.push({ rows, settings });
       if (undoStack.length > 25) undoStack.shift();
     }
     rows = valid;
     settings = info;
-    log = [{ at: now(), event }, ...log];
-    try {
-      storage?.setItem(
-        key,
-        JSON.stringify({ version: 2, rows, settings, log }),
-      );
-      if (storage && warning === "save") warning = "";
-    } catch {
-      warning = "save";
-    }
+    log = events;
     revision++;
     listeners.forEach((fn) => fn());
   }
@@ -302,6 +319,8 @@ export function createBOQ(
         const proof = JSON.parse(item.inputs ?? "");
         if (
           proof.validation?.action !== "post" ||
+          proof.validation.user !== user ||
+          !z.uuid().safeParse(proof.validation.id).success ||
           !proof.validation.ids?.includes(item.elementId) ||
           proof.validation.file !== proof.drawing?.id ||
           proof.validation.session !== proof.session ||
@@ -309,7 +328,9 @@ export function createBOQ(
           list.some(
             (r) =>
               r.calculatorId === "drawing" &&
-              (r.elementId === item.elementId || r.recordId === item.recordId),
+              ((drawingId(r) === proof.drawing.id &&
+                r.elementId === item.elementId) ||
+                r.recordId === item.recordId),
           )
         )
           throw Error("Drawing validation required");
@@ -317,7 +338,10 @@ export function createBOQ(
       const k = sourceKey(item),
         idx = k ? list.findIndex((x) => sourceKey(x) === k) : -1;
       const prev = list[idx],
-        id = prev?.id ?? crypto.randomUUID();
+        id =
+          item.calculatorId === "drawing"
+            ? JSON.parse(item.inputs!).validation.id
+            : (prev?.id ?? crypto.randomUUID());
       const next = derive({
         ...item,
         id,
@@ -340,7 +364,11 @@ export function createBOQ(
         (prev ? "↻ " : "+ ") + id + " " + next.ar + " " + next.recordId,
       );
     }
-    commit(list, events.join(", "));
+    const posting = list.some(
+      (r) => r.calculatorId === "drawing" && ids.includes(r.id),
+    );
+    commit(list, events.join(", "), settings, !posting);
+    if (posting) undoStack.length = 0;
     return ids;
   }
   function updateMany(edits: Map<string, Partial<NewEntry>>) {
@@ -417,7 +445,7 @@ export function createBOQ(
     });
   }
   function getCategoryTotals() {
-    return ordered(categories).map((category) => {
+    return ordered(categories()).map((category) => {
       const items = rows
         .filter((x) => x.categoryId === category.id)
         .map((x, i) => ({
@@ -428,7 +456,7 @@ export function createBOQ(
         category,
         items,
         total: items.reduce((s, x) => s.plus(x.amount ?? 0), zero()),
-        unpriced: items.filter((x) => x.price === null).length,
+        unpriced: items.filter((x) => x.amount === null).length,
       };
     });
   }
@@ -444,8 +472,8 @@ export function createBOQ(
         .plus(settings.tax)
         .plus(settings.reserve)
         .plus(settings.lump),
-      priced: rows.filter((x) => x.price !== null).length,
-      unpriced: rows.filter((x) => x.price === null).length,
+      priced: rows.filter((x) => x.amount !== null).length,
+      unpriced: rows.filter((x) => x.amount === null).length,
     };
   }
   function refreshStorage() {
@@ -491,17 +519,13 @@ export function createBOQ(
     const event = remove
       ? "Removed linked drawing items"
       : "Retained items · source deleted";
-    // Persist before publishing the new snapshot, and scrub old undo frames.
-    const events = [{ at: now(), event }, ...log];
-    storage?.setItem(
-      key,
-      JSON.stringify({ version: 2, rows: next, settings, log: events }),
-    );
-    undoStack.length = 0;
     commit(next, event, settings, false);
+    undoStack.length = 0;
   }
   return {
     projectId,
+    storageScope,
+    user,
     refreshStorage,
     detachDrawings,
     addBOQItem,
@@ -534,8 +558,11 @@ export function createBOQ(
       commit(rows, JSON.stringify(patch), info);
     },
     undo() {
-      const last = undoStack.pop();
-      if (last) commit(last.rows, "↶", last.settings, false);
+      const last = undoStack.at(-1);
+      if (last) {
+        commit(last.rows, "↶", last.settings, false);
+        undoStack.pop();
+      }
     },
     move(id: string, by: number) {
       const list = [...rows],
@@ -551,18 +578,14 @@ export function createBOQ(
     },
   };
 }
-export const boq = createBOQ(
-  undefined,
-  typeof window === "undefined"
-    ? undefined
-    : ({
-        getItem: (k: string) => localStorage.getItem(k),
-        setItem: (k: string, v: string) => localStorage.setItem(k, v),
-      } as Storage),
-);
+export let boq = createBOQ();
+export function openWorkspace(project: string, user: string, scope: string) {
+  openCatalogue(scope);
+  boq = createBOQ(project, localStorage, allCategories, scope, user);
+}
 
 if (typeof window !== "undefined")
   window.addEventListener("storage", (event) => {
-    if (event.key === "bunyan.boq:" + encodeURIComponent(boq.projectId))
+    if (event.key === "bunyan.boq:" + encodeURIComponent(boq.storageScope))
       boq.refreshStorage();
   });

@@ -134,7 +134,7 @@ export default function Boq({
       x.number,
       [desc(x), x.specification].filter(Boolean).join(" — "),
       symbol(x.unit),
-      x.payment,
+      x.payment || t("بانتظار اعتماد الدفع", "Payment pending"),
       x.price ?? money(null),
       x.amount ?? money(null),
     ]),
@@ -176,7 +176,7 @@ export default function Boq({
       x.net,
       x.waste,
       x.supply,
-      x.payment,
+      x.payment || t("بانتظار اعتماد الدفع", "Payment pending"),
       x.actual ?? "—",
     ]),
   ]);
@@ -423,7 +423,13 @@ export default function Boq({
         <input
           key={label + v}
           aria-label={label}
-          placeholder={label === heads[7] ? money(null) : label}
+          placeholder={
+            label === heads[6] && !v
+              ? t("بانتظار اعتماد الدفع", "Payment pending")
+              : label === heads[7]
+                ? money(null)
+                : label
+          }
           defaultValue={v}
           onBlur={(e) => {
             const s = e.currentTarget.value.trim();
@@ -472,7 +478,10 @@ export default function Boq({
       );
     return field(label, x[k] ?? "", (v) => {
       if (k === "payment") {
-        const reason = prompt(t("سبب تعديل الدفع", "Payment reason"), x.reason),
+        const reason = prompt(
+            t("سبب تعديل الدفع", "Payment reason"),
+            x.payment ? x.reason : "",
+          ),
           evidence = prompt(t("مصدر التعديل", "Evidence"), x.evidence);
         if (!reason || !evidence) return;
         boq.updateBOQItem(x.id, {

@@ -9,7 +9,7 @@ import {
   calculationMissing,
   missing,
   params,
-} from "../bridge.ts";
+} from "../requirements.ts";
 import { uncertain } from "../review.ts";
 import { fields, type Element } from "../schema.ts";
 import type { RecordSet } from "../archive.ts";

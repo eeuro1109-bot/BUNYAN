@@ -1,4 +1,4 @@
-import { boq } from "../../boq/store.ts";
+import { boq, derive, drawingId } from "../../boq/store.ts";
 import { apiOrigin, validationRequest } from "../vision.ts";
 import { spatialFor, records, type RecordSet } from "../archive.ts";
 import { key } from "../spatial/model.ts";
@@ -12,6 +12,7 @@ export type Audit = {
   action: string;
   findings: Finding[];
   receipt?: Receipt;
+  mirror?: ReturnType<typeof derive>;
 };
 export type Journal = Record<string, Audit>;
 export async function authorize(
@@ -48,13 +49,15 @@ export async function authorize(
     file,
     ids,
     action,
+    approval: posting ? row.validation?.[ids[0]!]?.receipt?.id : undefined,
     rows: rows.map(compact),
     spatial,
   };
-  const ack = receipt.parse(
+  const { entry, ...ack } = receipt.parse(
     await validationRequest(project, session, pass, payload),
   );
   if (
+    ack.user !== boq.user ||
     ack.action !== action ||
     ack.session !== session ||
     ack.file !== file ||
@@ -83,22 +86,34 @@ export async function authorize(
       action,
     };
   if (posting) {
-    const item = entries[0];
+    const expected = entries[0];
+    if (!expected || !entry) throw Error("Missing validated entry");
+    const item = derive(JSON.parse(entry));
     if (
-      !item ||
+      item.id !== ack.id ||
+      item.elementId !== ids[0] ||
+      drawingId(item) !== file ||
+      item.recordId !== expected.recordId ||
+      item.unit !== expected.unit ||
+      item.gross !== expected.gross ||
+      item.libraryItemId !== expected.libraryItemId
+    )
+      throw Error("Review");
+    if (
       boq
         .getBOQItems()
         .some(
           (x) =>
             x.calculatorId === "drawing" &&
-            (x.recordId === item.recordId || x.elementId === item.elementId),
+            (x.recordId === item.recordId ||
+              (drawingId(x) === file && x.elementId === item.elementId)),
         )
     )
       throw Error("Duplicate");
-    boq.addBOQItem({
+    audits[item.elementId]!.mirror = {
       ...item,
       inputs: JSON.stringify({ ...JSON.parse(item.inputs!), validation: ack }),
-    });
+    };
   }
   return audits;
 }

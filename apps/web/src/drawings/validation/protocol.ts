@@ -4,6 +4,7 @@ import { snapshot } from "../spatial/model.ts";
 import type { RecordSet } from "../archive.ts";
 export const request = z.strictObject({
   action: z.enum(["approve", "post"]),
+  approval: z.uuid().optional(),
   session: z.string().min(1),
   file: z.string().min(1),
   ids: z.array(z.string().min(1)).min(1).max(100),
@@ -11,13 +12,16 @@ export const request = z.strictObject({
     .array(
       z.object({
         data: z.unknown(),
+        hash: z.string().regex(/^[0-9a-f]{64}$/),
+        edition: z.int().positive(),
+        at: z.iso.datetime(),
         pages: z.int().positive().max(300),
         version: z.int().positive(),
       }),
     )
     .min(1)
     .max(300),
-  spatial: snapshot.optional(),
+  spatial: snapshot,
 });
 export function decode(input: unknown, project: string, session: string) {
   const body = request.parse(input);
@@ -30,6 +34,7 @@ export function decode(input: unknown, project: string, session: string) {
   const rows = body.rows.map((r) => ({
     ...r,
     data: validate(r.data, r.pages),
+    event: "Validation",
     project,
     session,
   }));
@@ -45,6 +50,9 @@ export function compact(r: RecordSet) {
   const a = r.data;
   return {
     pages: r.pages,
+    hash: r.hash,
+    edition: r.edition,
+    at: r.at,
     version: r.version,
     data: {
       ...a,
@@ -68,6 +76,7 @@ export function compact(r: RecordSet) {
   };
 }
 export const receipt = z.object({
+  entry: z.string().optional(),
   user: z.string(),
   at: z.iso.datetime(),
   id: z.uuid(),

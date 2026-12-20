@@ -1,9 +1,9 @@
 import type { Journal } from "./validation/gate.ts";
 import { snapshot, prune, type Spatial } from "./spatial/model.ts";
 import { validate, type Analysis } from "./schema.ts";
-import { boq } from "../boq/store.ts";
+import { boq, drawingId, type BOQEntry } from "../boq/store.ts";
 const project = boq.projectId,
-  scope = "bunyan.analysis:" + encodeURIComponent(project) + ":";
+  scope = "bunyan.analysis:" + encodeURIComponent(boq.storageScope) + ":";
 export const activeKey = scope + "active";
 export const notesKey = (id: string) => scope + "notes:" + id;
 export const signalKey = scope + "revision";
@@ -35,7 +35,13 @@ type Removal = {
 };
 function db() {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open("bunyan.drawings.v1", 3);
+    const req = indexedDB.open(
+      "bunyan.drawings.v1" +
+        (boq.storageScope === "workspace"
+          ? ""
+          : ":" + encodeURIComponent(boq.storageScope)),
+      3,
+    );
     req.onupgradeneeded = (event) => {
       for (const store of [
         "files",
@@ -143,11 +149,29 @@ export async function records(history = false) {
     })
     .sort((a, b) => b.at.localeCompare(a.at));
 }
+type PendingPost = {
+  id: string;
+  project: string;
+  session: string;
+  item: BOQEntry;
+};
 async function reconcile() {
-  for (const action of await read<Removal[]>("pending")) {
+  for (const action of await read<(Removal | PendingPost)[]>("pending")) {
     if (action.project !== project) continue;
-    boq.detachDrawings(action.files, action.remove, action.session);
-    if (action.clear) localStorage.removeItem(notesKey(action.session));
+    if ("item" in action) {
+      boq.refreshStorage();
+      const existing = boq.getBOQItems().find((r) => r.id === action.item.id);
+      if (existing) {
+        if (
+          drawingId(existing) !== drawingId(action.item) ||
+          existing.elementId !== action.item.elementId
+        )
+          throw Error("Receipt mismatch");
+      } else boq.addBOQItem(action.item);
+    } else {
+      boq.detachDrawings(action.files, action.remove, action.session);
+      if (action.clear) localStorage.removeItem(notesKey(action.session));
+    }
     await write(["pending"], (tx) =>
       tx.objectStore("pending").delete(action.id),
     );
@@ -162,6 +186,7 @@ export async function persist(
   clear = false,
   signal?: AbortSignal,
 ) {
+  if (drop.length) await reconcile();
   const files = drop.map((r) => r.data.drawing.id);
   if (
     !session ||
@@ -282,6 +307,22 @@ export async function persist(
               store.put(saved, key);
             }
           };
+        }
+        // Commit receipt and delivery intent together. Reconcile is idempotent after reload.
+        for (const audit of Object.values(entry.validation ?? {})) {
+          const item = audit.mirror;
+          if (!item) continue;
+          if (
+            item.id !== audit.receipt?.id ||
+            drawingId(item) !== id ||
+            audit.receipt.session !== session
+          )
+            throw Error("Scope");
+          tx.objectStore("pending").put(
+            { project, session, id: item.id, item } satisfies PendingPost,
+            item.id,
+          );
+          delete audit.mirror;
         }
         latest.put(entry, id);
         versions.add(entry, [id, entry.version]);

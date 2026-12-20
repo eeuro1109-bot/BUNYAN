@@ -1,7 +1,7 @@
 import type { RecordSet } from "../archive.ts";
 import type { Element } from "../schema.ts";
 import { normalize, symbols } from "../observations.ts";
-import { loadPage } from "../vector/engine.ts";
+
 import { inside, type Pin } from "../vector/model.ts";
 import { sources } from "../vector/evidence.ts";
 import { geometry, Grid, type Emit } from "./geometry.ts";
@@ -166,7 +166,9 @@ export async function resolveSpatial(
       progress(sheet.page);
       await new Promise((r) => setTimeout(r, 0));
       signal.throwIfAborted();
-      const v = await loadPage(row, sheet, signal),
+      const v = await (
+          await import("../vector/engine.ts")
+        ).loadPage(row, sheet, signal),
         texts = sources(a, sheet),
         points: Occ[] = [];
       const textIndex = new Map(texts.map((t) => [key(t.x, t.y), t.origin]));

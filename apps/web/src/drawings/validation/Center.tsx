@@ -104,7 +104,10 @@ function Results({ rows, contexts, t, locate }: Props) {
   const counts = [
     [t("عناصر", "Elements"), matches.length],
     [
-      t("اجتازت الفحوص المنطبقة", "Passed applicable checks"),
+      t(
+        "اجتازت فحوص البيانات · لا تثبت المطابقة",
+        "Data checks passed · not compliance",
+      ),
       matches.filter((x) => x.assessment.passed).length,
     ],
     ...severities

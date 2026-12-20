@@ -59,6 +59,12 @@ export function earthParams(e: Element) {
         : k === "direction"
           ? ["cut", "fill"]
           : [];
+  if (["footings", "strip", "raft", "bulk", "rock"].includes(key)) {
+    for (const side of key === "strip"
+      ? ["Left", "Right"]
+      : ["Left", "Right", "Front", "Back"])
+      out["work" + side + "M"] = [];
+  }
   if (e.additional_properties.profile === "slope")
     for (const k of [
       "leftHV",
@@ -69,7 +75,7 @@ export function earthParams(e: Element) {
   return out;
 }
 // One independent surveyed envelope. Excavation dimensions are the actual
-// bottom limits including any work clearances, never inferred footing offsets.
+// base limits. Request explicit clearances, including zero for measured bottom limits.
 export function earthResult(e: Element, ar: string, en: string): NewEntry {
   const key = e.library_item_id!,
     d = e.dimensions_m,
@@ -107,13 +113,24 @@ export function earthResult(e: Element, ar: string, en: string): NewEntry {
   };
   const material = read("material"),
     occupied = read("occupied");
+  // Legacy independent envelopes record finished bottom dimensions. Once one
+  // allowance is supplied, require the entire set (including explicit zeros).
+  const bottomEnvelope = !Object.keys(e.additional_properties).some((k) =>
+    /^work(Left|Right|Front|Back)M$/.test(k),
+  );
   const f = {
     ...footing(id),
     count: "1",
     length,
     width,
     depth,
-    work: ["0", "0", "0", "0"],
+    work: ["Left", "Right", "Front", "Back"].map((side) =>
+      bottomEnvelope ||
+      key === "trench" ||
+      (key === "strip" && ["Front", "Back"].includes(side))
+        ? "0"
+        : read("work" + side + "M"),
+    ),
     shape: read("profile"),
     slopes: ["leftHV", "rightHV", "frontHV", "backHV"].map(read),
     ground: read("ground"),

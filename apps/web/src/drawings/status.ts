@@ -57,6 +57,7 @@ export function pageDetails(a: Analysis, t: Translate) {
         case "fallback":
           return t("تعذّر التحليل البصري. نصوص فقط", "Vision failed. Text only");
         case "text":
+          if (a.cad) return t("نصوص وكيانات CAD", "CAD text and entities");
           return t("نصوص فقط", "Text only");
         default:
           return t("لم تُسجّل طريقة القراءة", "Method not recorded");

@@ -1,3 +1,4 @@
+import { boq } from "../../boq/store.ts";
 import { categories, choices } from "../bridge.ts";
 import { dictionary, type Alias } from "./model.ts";
 import { phrase, vocabulary } from "./terms.ts";
@@ -17,7 +18,8 @@ export function catalog() {
 }
 export type Index = ReturnType<typeof catalog>;
 const key = (project: string) =>
-  "bunyan.classification.v1:" + encodeURIComponent(project);
+  "bunyan.classification.v1:" +
+  encodeURIComponent(project === boq.projectId ? boq.storageScope : project);
 export function readAliases(project: string) {
   try {
     const entries = dictionary.parse(

@@ -37,7 +37,9 @@ export async function analyzeFile(
     pending: Element[] = [],
     index = [],
     metadata: NonNullable<Analysis["sheets"]> = [],
-    systems = new Set<string>();
+    systems = new Set<string>(),
+    textPages = new Set<number>(),
+    visionPages = new Set<number>();
 
   for (let page = 1; page <= r.pages; page++) {
     signal.throwIfAborted();
@@ -66,10 +68,12 @@ export async function analyzeFile(
       processing = "failed";
       marks = prior?.marks ?? [];
     }
+    if (processing !== "failed" && r.textPage) textPages.add(page);
     if (visual) {
       try {
         const sheet = await analyzeSheet(r, page, marks, visual, signal);
         data = sheet.data;
+        if (data && !sheet.incomplete) visionPages.add(page);
         regions = sheet.regions;
         paper = sheet.paper;
         processing = data
@@ -270,6 +274,12 @@ export async function analyzeFile(
     a,
     pending,
     index.flatMap((p) => p.marks),
+    (f) =>
+      f.origin === "pdf"
+        ? textPages.has(f.page)
+        : f.origin === "vision" &&
+          visionPages.has(f.page) &&
+          (!visual?.scope?.region || f.region_id === visual.scope.region.id),
   );
   const meta = (a.drawing_evidence ??= []);
   for (const m of index.flatMap((p) => p.marks)) {

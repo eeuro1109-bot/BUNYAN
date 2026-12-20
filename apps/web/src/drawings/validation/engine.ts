@@ -1,10 +1,15 @@
+import { Graph } from "../knowledge/graph.ts";
+import { inspect } from "../knowledge/query.ts";
+import { update } from "../knowledge/engine.ts";
+import { elementId } from "../knowledge/sources.ts";
+import { earthKeys } from "../earth.ts";
 import { codes, units as cadUnits } from "../cad/model.ts";
 import { D } from "../../boq/store.ts";
 import { input, convert, units, type UnitId } from "@bunyan/units";
 import { library } from "../../library/catalog.ts";
 import { element, fields, type Element } from "../schema.ts";
 import { nonElement, numbers } from "../classification/information.ts";
-import { identity, uncertain } from "../review.ts";
+import { identity, postingIdentity, uncertain } from "../review.ts";
 import {
   calculatorFor,
   missing,
@@ -291,13 +296,28 @@ rule(
     return pass();
   },
 );
+rule(
+  "KG01",
+  "Semantic",
+  "تعارضات المعرفة وروابطها",
+  "Graph conflicts and links",
+  (c) => (c.graphIssue ? error(c.graphIssue) : pass()),
+);
 rule("P01", "Spatial", "سلامة روابط العنصر", "Link integrity", (c) => {
   if (c.broken) return result("Critical", "spatial_id");
   if (c.stale) return error("stale");
-  if (!c.spatial) return unknown("spatial");
-  if (!c.links.length) return c.spatial.limited ? unknown("partial") : na();
+  if (!c.spatial) return error("spatial");
+  if (c.spatial.limited) return error("partial");
+  if (!c.links.length) return na();
   for (const l of c.links) {
     if (l.review === "rejected") continue;
+    if (
+      earthKeys.includes(c.e.library_item_id ?? "") &&
+      ["intersection", "overlap", "contains"].includes(l.kind) &&
+      l.to &&
+      (l.review !== "approved" || !l.note.trim())
+    )
+      return error("earth_scope");
     if (
       (l.conflict && l.review !== "approved") ||
       (["sameInstance", "possibleDuplicate"].includes(l.kind) &&
@@ -318,7 +338,7 @@ rule("P01", "Spatial", "سلامة روابط العنصر", "Link integrity", (
     )
       return error("connected ↔ separated");
   }
-  return c.spatial.limited ? unknown("partial") : pass();
+  return pass();
 });
 rule(
   "X01",
@@ -511,6 +531,9 @@ export const scopeKeys = (e: Element) =>
     "foundation_id",
     "Roof ID",
     "Foundation ID",
+    "excavationId",
+    "excavation_id",
+    "Excavation ID",
   ].flatMap((k) => {
     const v = e.additional_properties[k];
     return v != null && String(v).trim()
@@ -542,7 +565,7 @@ rule(
         scopeKeys(b).some((x) => ids.includes(x)) &&
         collision(e, b),
     )
-      ? error("Roof ID / Foundation ID")
+      ? error("Roof ID / Foundation ID / Excavation ID")
       : pass();
   },
 );
@@ -640,7 +663,7 @@ function assess(c: Context): Assessment {
       ),
   };
 }
-export type Row = Pick<RecordSet, "data" | "session" | "project" | "version">;
+export type Row = RecordSet;
 export function contexts(
   rows: Row[],
   saved: Spatial | undefined,
@@ -660,6 +683,14 @@ export function contexts(
     list = new Map<string, Context>(),
     tags = new Map<string, Subject[]>(),
     scopes = new Map<string, Subject[]>();
+  const graph = new Graph({
+    project: rows[0]?.project ?? "",
+    session: rows[0]?.session ?? "",
+    user: "validation",
+  });
+  const held = rows.length
+    ? update(graph, rows, s, new Map(), { entries })
+    : new Set<string>();
   const push = (map: Map<string, Subject[]>, id: string, x: Subject) => {
     const group = map.get(id) ?? [];
     group.push(x);
@@ -667,7 +698,17 @@ export function contexts(
   };
   for (const { data: a } of rows)
     for (const e of a.extracted_elements) {
+      const node = graph.node(elementId(a.drawing.id, e.element_id));
+      const facts = node ? inspect(graph, node, held) : null;
       const x: Context = {
+        graphIssue: facts
+          ? [
+              ...facts.conflicts,
+              ...[...facts.absent].filter((k) =>
+                ["calculator", "library_item_id", "occurrence"].includes(k),
+              ),
+            ].join(", ")
+          : "instance",
         a,
         e,
         peers: [],
@@ -690,7 +731,7 @@ export function contexts(
   const records = new Map<string, BOQEntry[]>();
   for (const r of entries)
     if (r.calculatorId === "drawing")
-      for (const k of [r.elementId, r.recordId]) {
+      for (const k of [key(drawingId(r), r.elementId), r.recordId]) {
         const group = records.get(k) ?? [];
         group.push(r);
         records.set(k, group);
@@ -702,8 +743,8 @@ export function contexts(
       .filter((x) => x !== c);
     c.entries = [
       ...new Set([
-        ...(records.get(c.e.element_id) ?? []),
-        ...(records.get(identity(c.a, c.e)) ?? []),
+        ...(records.get(key(c.a.drawing.id, c.e.element_id)) ?? []),
+        ...(records.get(postingIdentity(c.a, c.e)) ?? []),
       ]),
     ];
   }
@@ -716,11 +757,21 @@ export function contexts(
       ),
     );
     let broken =
+      new Set(s.instances.map((i) => i.id)).size !== s.instances.length ||
+      s.instances.length !==
+        [...list.values()].filter((c) => c.e.review_status !== "rejected")
+          .length ||
       views.size !== s.views.length ||
       points.size !== s.occurrences.length ||
       s.views.some((v) => !sheetIds.has(key(v.file, v.sheet, v.page))) ||
       s.instances.some(
-        (i) => !list.has(i.id) || i.id !== key(i.file, i.element),
+        (i) =>
+          !list.has(i.id) ||
+          list.get(i.id)?.e.review_status === "rejected" ||
+          list.get(i.id)?.e.count !== i.count ||
+          JSON.stringify(list.get(i.id)?.e.dimensions_m) !==
+            JSON.stringify(i.dimensions) ||
+          i.id !== key(i.file, i.element),
       ) ||
       s.occurrences.some(
         (p) =>
@@ -771,6 +822,7 @@ export function contexts(
         old.e !== c.e ||
         old.stale !== c.stale ||
         old.broken !== c.broken ||
+        old.graphIssue !== c.graphIssue ||
         old.spatial !== c.spatial
       )
         continue;

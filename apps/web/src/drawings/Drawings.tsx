@@ -33,7 +33,7 @@ import {
 import { analyzeFile, summarize } from "./extraction.ts";
 import type { VisionJob, Work, Scope } from "./engineering-vision.ts";
 import { statusText, pageDetails, regionLabel } from "./status.ts";
-import { uncertain } from "./review.ts";
+import { uncertain, conflictIndex } from "./review.ts";
 import { useEffect, useRef, useState } from "react";
 import { units } from "@bunyan/units";
 import type { Translate } from "../preferences.tsx";
@@ -88,16 +88,20 @@ function download(value: unknown, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 const center = { x: 0.5, y: 0.5, page: 1 };
-export default function Drawings({ t }: { t: Translate }) {
+export default function Drawings({
+  t,
+  accessPass,
+}: {
+  t: Translate;
+  accessPass: string;
+}) {
   const [session, setSessionId] = useState(""),
     [sessionsList, setSessions] = useState<Session[]>([]),
     [request, pending] = useState<Request>(),
     [running, progress] = useState(0),
     [provider, status] = useState<Health | null>(null),
     [useVision, enableVision] = useState(false);
-  const [accessEpoch, invalidate] = useState(0);
-  const pass = useRef<HTMLInputElement>(null),
-    checkId = useRef(0);
+  const checkId = useRef(0);
   const [dpi, setDpi] = useState(180),
     [work, track] = useState<Work>(),
     [highlight, focusRegion] = useState("");
@@ -151,7 +155,7 @@ export default function Drawings({ t }: { t: Translate }) {
     status(null);
     const result = await health(
       boq.projectId,
-      pass.current?.value.trim() ?? "",
+      accessPass,
       selectedTarget.current,
     );
     if (id === checkId.current) {
@@ -194,7 +198,7 @@ export default function Drawings({ t }: { t: Translate }) {
     measure([]);
     const read = await connect(
       boq.projectId,
-      pass.current?.value.trim() ?? "",
+      accessPass,
       provider,
       (id) =>
         confirm(
@@ -245,6 +249,7 @@ export default function Drawings({ t }: { t: Translate }) {
     rows = data?.extracted_elements ?? [],
     group = all.filter((x) => x.session === session),
     docs = group.map((x) => x.data);
+  const marksByTag = useMemo(() => conflictIndex(docs), [all, session]);
   const [snapshot, cache] = useState<Spatial>(),
     [spatialJob, setSpatialJob] = useState(false);
   useEffect(() => {
@@ -286,34 +291,43 @@ export default function Drawings({ t }: { t: Translate }) {
         " " +
         apiOrigin,
     );
+  async function computeSpatial(tol: number, m: number, old?: Spatial) {
+    const token = new AbortController();
+    job.current = token;
+    setSpatialJob(true);
+    try {
+      const result = await resolveSpatial(
+        group,
+        tol,
+        m,
+        old,
+        token.signal,
+        progress,
+      );
+      token.signal.throwIfAborted();
+      await saveSpatial(result, old?.revision);
+      cache(result);
+      return result;
+    } finally {
+      progress(0);
+      setSpatialJob(false);
+    }
+  }
   async function checkSpatial(ids: string[]) {
-    const saved = await spatialFor(session);
-    if (!saved) return;
+    const old = await spatialFor(session);
+    const saved =
+      currentSnapshot(old, group) ??
+      (await computeSpatial(old?.tolerance ?? 1, old?.metres ?? 0, old));
     const held = blocked(saved);
-    if (ids.some((id) => held.has(instanceKey(data!.drawing.id, id))))
+    if (
+      saved.limited ||
+      ids.some((id) => held.has(instanceKey(data!.drawing.id, id)))
+    )
       throw Error("Review");
   }
   function buildSpatial(tol: number, m: number) {
     void run(async () => {
-      const token = new AbortController();
-      job.current = token;
-      setSpatialJob(true);
-      try {
-        const result = await resolveSpatial(
-          group,
-          tol,
-          m,
-          prior,
-          token.signal,
-          progress,
-        );
-        token.signal.throwIfAborted();
-        await saveSpatial(result, prior?.revision);
-        cache(result);
-      } finally {
-        progress(0);
-        setSpatialJob(false);
-      }
+      await computeSpatial(tol, m, prior);
     });
   }
   const divisionList = categories();
@@ -642,14 +656,13 @@ export default function Drawings({ t }: { t: Translate }) {
       next,
       ...docs.filter((v) => v.drawing.id !== next.drawing.id),
     ];
+    const byTag = conflictIndex(updated);
     next.project_report.dimension_conflicts = [
       ...next.project_report.dimension_conflicts.filter(
         (x) => !x.startsWith("↔ "),
       ),
       ...next.extracted_elements.flatMap((e) =>
-        conflicts(next, e, updated).map(
-          (x) => "↔ " + e.tag_or_name + " · " + x,
-        ),
+        conflicts(next, e, byTag).map((x) => "↔ " + e.tag_or_name + " · " + x),
       ),
     ].slice(0, 500);
     next.project_report.missing_data_alerts = [
@@ -683,7 +696,7 @@ export default function Drawings({ t }: { t: Translate }) {
       if (c)
         journal = {
           [id]: {
-            actor: "local",
+            actor: boq.user,
             at: new Date().toISOString(),
             action: "edit",
             findings: evaluate(c).findings,
@@ -756,7 +769,7 @@ export default function Drawings({ t }: { t: Translate }) {
         } else
           journal[id] = {
             at: new Date().toISOString(),
-            actor: "local",
+            actor: boq.user,
             action: "reject",
             findings: assessment.findings,
           };
@@ -769,7 +782,7 @@ export default function Drawings({ t }: { t: Translate }) {
             current!,
             selected,
             "approve",
-            pass.current?.value.trim() ?? "",
+            accessPass,
             consent,
           ),
         );
@@ -1039,24 +1052,9 @@ export default function Drawings({ t }: { t: Translate }) {
         {apiOrigin && (
           <>
             <bdi>{apiOrigin}</bdi>
-            <label>
-              {t("تصريح الوصول المؤقت", "Temporary access pass")}
-              <input
-                type="password"
-                autoComplete="off"
-                ref={pass}
-                disabled={busy}
-                maxLength={2100}
-                onChange={() => {
-                  invalidate((x) => x + 1);
-                  ++checkId.current;
-                  selectedTarget.current = "";
-                  measure([]);
-                  enableVision(false);
-                  status({ state: "unauthorized" });
-                }}
-              />
-            </label>
+            <bdi>
+              {boq.user} · {boq.projectId}
+            </bdi>
             <button
               disabled={busy || !provider}
               onClick={() => void checkProvider()}
@@ -1325,11 +1323,11 @@ export default function Drawings({ t }: { t: Translate }) {
           )}
           {current && (
             <KnowledgePanel
-              key={JSON.stringify([session, accessEpoch])}
+              key={session}
               t={t}
               rows={group}
               spatial={prior}
-              credential={() => pass.current?.value.trim() ?? ""}
+              credential={() => accessPass}
               locate={(file, p) =>
                 void run(async () => {
                   const row = group.find((x) => x.data.drawing.id === file);
@@ -1877,7 +1875,7 @@ export default function Drawings({ t }: { t: Translate }) {
                   {rows.map((e, i) => {
                     const id = e.element_id,
                       locked = e.calculation_status === "transferred",
-                      issues = conflicts(data, e, docs);
+                      issues = conflicts(data, e, marksByTag);
                     if (holds.has(instanceKey(data.drawing.id, id)))
                       issues.push(
                         t("راجع العلاقات المكانية", "Check spatial links"),
@@ -2100,7 +2098,7 @@ export default function Drawings({ t }: { t: Translate }) {
                                         current!,
                                         [id],
                                         "post",
-                                        pass.current?.value.trim() ?? "",
+                                        accessPass,
                                         consent,
                                       );
                                       const next = structuredClone(data);

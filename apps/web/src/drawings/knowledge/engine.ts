@@ -22,6 +22,7 @@ import { indexes } from "../spatial/engine.ts";
 import { blocked } from "../spatial/review.ts";
 import type { RecordSet } from "../archive.ts";
 import { boq, drawingId } from "../../boq/store.ts";
+import { catalogueVersion } from "../../library/catalog.ts";
 import { identity } from "../review.ts";
 import { fields } from "../schema.ts";
 export type Change = Pick<RecordSet, "at" | "event" | "version" | "edition">;
@@ -263,10 +264,11 @@ export function update(
   rows: RecordSet[],
   snapshot: Spatial | undefined,
   logs: Map<string, Change[]>,
+  projection?: { entries: ReturnType<typeof boq.getBOQItems> },
 ) {
   const scope = g.scope;
   if (
-    scope.project !== boq.projectId ||
+    (!projection && scope.project !== boq.projectId) ||
     !scope.user ||
     !scope.session ||
     rows.some((r) => r.project !== scope.project || r.session !== scope.session)
@@ -286,20 +288,25 @@ export function update(
     for (const k of blocked(snapshot)) held.add(k);
 
   const root = fragment({ source: "Workspace", at: null });
-  root.node("Project", projectNode, boq.settings.project || scope.project, {
-    spatial: s?.limited
-      ? "partial"
-      : s
-        ? "current"
-        : snapshot
-          ? "stale"
-          : "unavailable",
-  });
+  root.node(
+    "Project",
+    projectNode,
+    (projection ? "" : boq.settings.project) || scope.project,
+    {
+      spatial: s?.limited
+        ? "partial"
+        : s
+          ? "current"
+          : snapshot
+            ? "stale"
+            : "unavailable",
+    },
+  );
   parts.set("project", {
-    stamp: id(boq.settings.project, s?.revision, !!snapshot),
+    stamp: id(projection ? "" : boq.settings.project, s?.revision, !!snapshot),
     build: root.finish,
   });
-  parts.set("library", { stamp: "catalogue", build: catalogue });
+  parts.set("library", { stamp: String(catalogueVersion), build: catalogue });
   const members = new Set<string>();
   const tagged = new Map<string, string[]>();
   for (const [file, row] of files) {
@@ -337,7 +344,7 @@ export function update(
       stamp: s.revision,
       build: () => spatialFacts(s, files),
     });
-  for (const r of boq.getBOQItems()) {
+  for (const r of projection?.entries ?? boq.getBOQItems()) {
     const file = drawingId(r);
     if (!file || !r.elementId || !members.has(elementId(file, r.elementId)))
       continue;

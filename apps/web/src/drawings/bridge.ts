@@ -1,4 +1,4 @@
-import { identity, uncertain } from "./review.ts";
+import { postingIdentity, uncertain } from "./review.ts";
 
 import { earthResult } from "./earth.ts";
 import { earthworksDivision } from "@bunyan/boq-library";
@@ -174,7 +174,7 @@ export function calculate(context: Context): NewEntry | null {
   return {
     ...result,
     calculatorId: "drawing",
-    recordId: identity(a, e),
+    recordId: postingIdentity(a, e),
     elementId: id,
     source: "drawing",
     specification: e.material_spec ?? "",
@@ -184,8 +184,8 @@ export function calculate(context: Context): NewEntry | null {
       element: context.e,
       calculator: result.inputs,
     }),
-    payable: "0",
-    reason: "Pending contractual approval",
+    payable: result.payable ?? null,
+    reason: result.reason || "Pending contractual approval",
     evidence: a.drawing.file_name,
   };
 }
