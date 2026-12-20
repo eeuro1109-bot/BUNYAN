@@ -1,3 +1,4 @@
+import { openCAD } from "./cad/reader.ts";
 import { checkRaster, tiffSource } from "./ocr/raster.ts";
 import { observe, orientOpening } from "./observations.ts";
 import { type Box, type Position, type Analysis } from "./schema.ts";
@@ -6,12 +7,16 @@ export type Mark = Position & {
   kind: string;
   bounds?: Box | undefined;
 };
-export async function openFile(file: File) {
+export async function openFile(file: File, signal?: AbortSignal) {
   if (!file.size || file.size > 30 * 1024 ** 2) throw Error("30 MB");
+  const candidate = await openCAD(file, signal);
+  if (candidate) return candidate;
   const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   const sig = Array.from(header, (b) => b.toString(16).padStart(2, "0")).join(
     "",
   );
+  if (/\.dwg$/i.test(file.name) || sig.startsWith("41433130"))
+    throw Error("DWG unsupported / export DXF");
   const format = sig.startsWith("255044462d")
     ? "pdf"
     : sig.startsWith("89504e470d0a1a0a")
@@ -39,6 +44,7 @@ export async function openFile(file: File) {
       throw Error("40 MP");
     }
     return {
+      cad: undefined,
       pages: tif?.sizes.length ?? 1,
       async extent(page: number) {
         const { width, height } = single ?? tif!.sizes[page - 1]!;
@@ -171,6 +177,7 @@ export async function openFile(file: File) {
     }
   }
   return {
+    cad: undefined,
     pages: doc.numPages,
     async extent(page: number) {
       const { width, height } = (await doc.getPage(page)).getViewport({
@@ -252,6 +259,11 @@ export async function openFile(file: File) {
 export type Reader = Awaited<ReturnType<typeof openFile>>;
 export function extract(mark: Mark) {
   const e = observe(mark);
+  if (mark.kind.startsWith("cad:"))
+    for (const f of e.field_evidence) {
+      f.origin = "cad";
+      f.region_id = mark.kind;
+    }
   orientOpening(e);
   return e;
 }

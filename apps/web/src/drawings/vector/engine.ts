@@ -38,7 +38,7 @@ export async function extractPages(
       );
       const data = pageSchema.parse({
         ...paths,
-        source: "pdf-vector",
+        source: reader.cad ? "cad-vector" : "pdf-vector",
         project: row.project,
         file: row.data.drawing.id,
         page: s.page,

@@ -186,6 +186,7 @@ export async function analyzeSheet(
     const key = () =>
       JSON.stringify([
         "multires-1",
+        r.cad ? [...r.cad.hide] : null,
         reader.key(),
         dpi,
         page,

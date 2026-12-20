@@ -73,7 +73,7 @@ export default function VectorPanel(props: Props) {
   return (
     <details className="card" open={!!meta}>
       <summary>
-        {t("متجهات PDF والمعايرة", "PDF vectors and calibration")} ·{" "}
+        {t("المتجهات والمعايرة", "Vectors and calibration")} ·{" "}
         {vectorStatus(meta, t)}
       </summary>
       <div className="planBar">
@@ -355,8 +355,8 @@ function Inspection({
         </summary>
         <p>
           {t(
-            "سجّل النقطتين من المؤشر. لتخصيص النطاق اختر زاويتين متقابلتين أولاً ثم سجّل نقطتي مسافة معلومة. السماحية بنقاط PDF ولا تدمج الخطوط.",
-            "Record pins A and B. For a region, first set opposite corners then record a known distance. Tolerance in PDF points never joins lines.",
+            "سجّل النقطتين من المؤشر. لتخصيص النطاق اختر زاويتين متقابلتين أولاً ثم سجّل نقطتي مسافة معلومة. السماحية بوحدات العرض ولا تدمج الخطوط.",
+            "Record pins A and B. For a region, first set opposite corners then record a known distance. Tolerance in view units never joins lines.",
           )}
         </p>
         <div className="planBar">

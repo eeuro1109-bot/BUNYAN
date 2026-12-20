@@ -197,6 +197,7 @@ export async function scanOCR(
         continue;
       const key = JSON.stringify([
         "ocr4.1",
+        reader.cad ? [...reader.cad.hide] : null,
         provider.id,
         page,
         box,
@@ -438,7 +439,7 @@ export function mergeReviewed(a: Analysis, page: number) {
     for (const f of e.field_evidence) {
       const w = byPosition.get(f.x + ":" + f.y);
       f.file_id = a.drawing.id;
-      f.origin = w ? "ocr" : "pdf";
+      f.origin = w ? "ocr" : a.cad ? "cad" : "pdf";
       if (!w) continue;
       used = true;
       f.region_id = w.region_id;

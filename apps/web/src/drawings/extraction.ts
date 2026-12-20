@@ -207,8 +207,10 @@ export async function analyzeFile(
       for (const f of e.field_evidence)
         if (!f.origin) {
           f.file_id = a.drawing.id;
-          f.origin = "pdf";
-          f.region_id = "P";
+          f.origin = r.cad ? "cad" : "pdf";
+          f.region_id = r.cad
+            ? (marks.find((m) => m.x === f.x && m.y === f.y)?.kind ?? "CAD")
+            : "P";
           f.confidence = null;
         }
       pending.push(e);
@@ -285,7 +287,7 @@ export async function analyzeFile(
           y: m.y,
           field: k,
           method: "written",
-          origin: "pdf",
+          origin: r.cad ? "cad" : "pdf",
           file_id: a.drawing.id,
           region_id: "P",
           confidence: null,
@@ -304,11 +306,18 @@ export async function analyzeFile(
   }
   for (const f of meta)
     if (!f.origin && f.method === "written") {
-      f.origin = "pdf";
+      f.origin = r.cad ? "cad" : "pdf";
       f.file_id = a.drawing.id;
-      f.region_id = "P";
+      f.region_id = r.cad ? "CAD" : "P";
       f.confidence = null;
     }
+  if (r.cad && a.cad) {
+    const u = a.cad.unit;
+    a.drawing.original_unit =
+      u === "m" || u === "mm" || u === "cm" || u === "ft" || u === "in"
+        ? u
+        : null;
+  }
   summarize(a);
   return a;
 }

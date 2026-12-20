@@ -136,6 +136,7 @@ function combine(dest: Element, from: Element, shared = false) {
   }
 }
 const editable = (e: Element) =>
+  !e.cad &&
   e.review_status === "pending" &&
   e.extraction_method !== "manual" &&
   !e.field_evidence.some(

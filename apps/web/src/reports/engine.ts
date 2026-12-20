@@ -194,11 +194,34 @@ export function report(
       t("النواقص", "Missing"),
       t("التعارضات", "Conflicts"),
     ],
-    docs.map(({ drawing: d, project_report: p }) => [
+    docs.map(({ drawing: d, project_report: p, cad }) => [
       d.file_name,
       p.structural_system,
       p.executive_summary,
-      p.technical_observations.join("\n"),
+      [
+        ...p.technical_observations,
+        ...(cad
+          ? [
+              "DXF · $INSUNITS " +
+                cad.code +
+                " · " +
+                (cad.unit ?? "—") +
+                " · " +
+                (cad.factor ?? "—") +
+                " m · " +
+                cad.approval,
+              ...cad.issues,
+              ...cad.references.map(
+                (r) =>
+                  "XREF " +
+                  r.name +
+                  " → " +
+                  (sessionDocs.find((a) => a.drawing.id === r.file)?.drawing
+                    .file_name ?? "—"),
+              ),
+            ]
+          : []),
+      ].join("\n"),
       p.missing_data_alerts.filter((v) => !v.startsWith("⊘ ")).join("\n"),
       p.dimension_conflicts.filter((s) => !s.startsWith("↔ ")).join("\n"),
     ]),
@@ -417,11 +440,13 @@ export function report(
         statusText(f.method, t),
         f.origin === "vision"
           ? f.model
-          : f.origin === "pdf"
-            ? "PDF"
-            : f.origin === "ocr"
-              ? "OCR"
-              : null,
+          : f.origin === "cad"
+            ? "CAD"
+            : f.origin === "pdf"
+              ? "PDF"
+              : f.origin === "ocr"
+                ? "OCR"
+                : null,
         f.region_id,
         f.confidence == null ? null : Math.round(f.confidence * 100) + "%",
       ]

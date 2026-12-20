@@ -50,7 +50,13 @@ export function sameTerm(term: string, name: string) {
   return !!k && (k === phrase(name) || (!/\d/.test(k) && k === prefix(name)));
 }
 const sourceOf = (l: Link): Proof["source"] =>
-  l.origin === "Vision" ? "vision" : l.origin === "OCR" ? "ocr" : "pdf";
+  l.origin === "CAD"
+    ? "cad"
+    : l.origin === "Vision"
+      ? "vision"
+      : l.origin === "OCR"
+        ? "ocr"
+        : "pdf";
 export async function contexts(
   a: Analysis,
   row: RecordSet,

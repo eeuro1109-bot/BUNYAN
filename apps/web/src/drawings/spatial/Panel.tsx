@@ -172,7 +172,7 @@ function Review({
   const sources = sheet?.sources ?? [];
   const status = (
     <p>
-      {["PDF", "OCR", "Vector", "Vision"]
+      {["PDF", "CAD", "OCR", "Vector", "Vision"]
         .map(
           (x) =>
             x + " " + (sources.includes(x) ? "✓" : t("بلا بيانات", "no data")),

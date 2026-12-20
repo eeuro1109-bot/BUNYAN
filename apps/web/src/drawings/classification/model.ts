@@ -36,7 +36,15 @@ export const inventory = z.strictObject({
 });
 const proof = z.strictObject({
   id: text,
-  source: z.enum(["pdf", "vision", "ocr", "vector", "dictionary", "manual"]),
+  source: z.enum([
+    "cad",
+    "pdf",
+    "vision",
+    "ocr",
+    "vector",
+    "dictionary",
+    "manual",
+  ]),
   page: z.int().min(1).max(300),
   x: score,
   y: score,

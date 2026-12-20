@@ -43,7 +43,7 @@ export function sources(a: Analysis, s: Sheet) {
     });
   }
   for (const m of a.page_index?.find((i) => i.page === s.page)?.marks ?? [])
-    add(m, m.text, "PDF");
+    add(m, m.text, a.cad ? "CAD" : "PDF");
   const lines = new Map<string, NonNullable<Sheet["ocr"]>["words"]>();
   for (const w of s.ocr?.words ?? []) {
     if (w.review === "rejected" || !w.raw) continue;

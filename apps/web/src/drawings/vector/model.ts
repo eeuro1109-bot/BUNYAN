@@ -80,7 +80,7 @@ export const pageSchema = z.object({
   file: id,
   sheet: id,
   page: z.int().positive(),
-  source: z.literal("pdf-vector"),
+  source: z.enum(["pdf-vector", "cad-vector"]),
   width: z.number().positive(),
   height: z.number().positive(),
   viewport: matrix,

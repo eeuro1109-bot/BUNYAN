@@ -1,3 +1,4 @@
+import { codes, units as cadUnits } from "../cad/model.ts";
 import { D } from "../../boq/store.ts";
 import { input, convert, units, type UnitId } from "@bunyan/units";
 import { library } from "../../library/catalog.ts";
@@ -50,6 +51,81 @@ function rule(
 ) {
   registry.register({ id, level, name: [ar, en], version: 1, required, check });
 }
+rule(
+  "CAD01",
+  "Data",
+  "مرجع النموذج ووحدة القياس والطبقات",
+  "CAD model, units and layer scope",
+  ({ a, e }) => {
+    const cfg = a.cad;
+    if (!cfg) return e.cad ? error("CAD source") : na();
+    if (e.source_references.every((p) => p.page !== 1))
+      return error("Paper Space · Model reference required");
+    if (e.cad) {
+      const c = e.cad;
+      const original = codes[cfg.code] ?? null;
+      if (
+        (cfg.unit !== original ||
+          cfg.factor !== (original ? cadUnits[original] : null)) &&
+        !cfg.approval.trim()
+      )
+        return error("CAD calibration basis");
+      if (cfg.unit && cadUnits[cfg.unit] !== cfg.factor)
+        return error("CAD factor");
+      for (const field of ["length", "diameter"] as const) {
+        if (
+          !e.field_evidence.some((f) => f.origin === "cad" && f.field === field)
+        )
+          continue;
+        const raw = c.properties[field];
+        if (
+          raw == null ||
+          !cfg.factor ||
+          (e.dimensions_m[field] !== raw * cfg.factor &&
+            !e.field_evidence.some(
+              (f) =>
+                f.field === field && f.method === "manual" && f.quote?.trim(),
+            ))
+        )
+          return error("CAD · " + field);
+      }
+      if (
+        c.conflict ||
+        cfg.excluded.includes(c.layer) ||
+        c.parents.some((l) => cfg.excluded.includes(l))
+      )
+        return error("CAD · " + c.layer);
+      if (
+        c.unit !== cfg.unit ||
+        c.factor !== cfg.factor ||
+        c.approval !== cfg.approval
+      )
+        return error("CAD calibration changed");
+      if (!cfg.factor && Object.keys(c.properties).length)
+        return error("$INSUNITS");
+      if (
+        a.extracted_elements.some(
+          (v) =>
+            v !== e && v.review_status !== "rejected" && v.cad?.id === c.id,
+        )
+      )
+        return error("CAD duplicate");
+    }
+    if (
+      e.field_evidence.some(
+        (f) =>
+          f.origin === "cad" &&
+          f.region_id &&
+          cfg.inactive.includes(f.region_id),
+      )
+    )
+      return error("CAD layer");
+    return cfg.issues.length
+      ? result("Warning", cfg.issues.slice(0, 3).join(" · "))
+      : pass();
+  },
+  true,
+);
 rule(
   "D01",
   "Data",

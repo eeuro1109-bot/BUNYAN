@@ -1,3 +1,4 @@
+import { settings, native } from "./cad/model.ts";
 import { classification, inventory } from "./classification/model.ts";
 import { profile } from "./vector/model.ts";
 import { z } from "zod";
@@ -54,7 +55,7 @@ export const evidence = position.extend({
   method,
   quote: maybe,
   confidence: fraction.nullable().optional(),
-  origin: z.enum(["vision", "pdf", "ocr", "manual"]).optional(),
+  origin: z.enum(["cad", "vision", "pdf", "ocr", "manual"]).optional(),
   file_id: text.optional(),
   region_id: text.optional(),
   region_box: box.optional(),
@@ -76,6 +77,7 @@ const properties = z.record(
   z.union([text, z.number(), z.boolean(), z.null()]),
 );
 export const element = z.strictObject({
+  cad: native.optional(),
   element_id: text,
   classification: classification.optional(),
   category_id: maybe,
@@ -143,6 +145,7 @@ export const ocrWord = z.strictObject({
 export type OCRWord = z.infer<typeof ocrWord>;
 export const ocrBatch = z.array(ocrWord).max(15000);
 export const analysis = z.strictObject({
+  cad: settings.optional(),
   session_id: text.optional(),
   layout: z.array(layout).max(100).optional(),
   sheets: z

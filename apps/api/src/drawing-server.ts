@@ -15,6 +15,7 @@ export { localVision } from "./ai/ollama.ts";
 export function sanitize(result: unknown, page: number): Analysis {
   const a = validate(result, page);
   if (a.drawing_evidence?.some((f) => f.page !== page)) throw Error("Page");
+  delete a.cad;
   delete a.page_index;
   delete a.sheets;
   delete a.session_id;
@@ -23,6 +24,7 @@ export function sanitize(result: unknown, page: number): Analysis {
       [...e.source_references, ...e.field_evidence].some((p) => p.page !== page)
     )
       throw Error("Page");
+    delete e.cad;
     delete e.conflicting_fields;
     delete e.classification;
     if (e.extraction_method !== "written") e.extraction_method = "inferred";

@@ -1,3 +1,4 @@
+import { Panel as CadPanel, initialCAD } from "./cad/Panel.tsx";
 import { Center } from "./validation/Center.tsx";
 import { registry } from "./validation/registry.ts";
 import { contexts, evaluate } from "./validation/engine.ts";
@@ -422,6 +423,7 @@ export default function Drawings({ t }: { t: Translate }) {
     pin({ page: p.page, x: p.x, y: p.y });
   }
   function activate(record: RecordSet, r: Reader) {
+    r.cad?.restore(record.data);
     open(r);
     select(record);
     jump(center);
@@ -491,14 +493,16 @@ export default function Drawings({ t }: { t: Translate }) {
       return;
     }
     measure([]);
-    const r = await openFile(file);
-    let opened = false;
     const token = new AbortController();
     job.current = token;
+    if (/\.dxf$/i.test(file.name)) progress(1);
+    const r = await openFile(file, token.signal).finally(() => progress(0));
+    let opened = false;
     try {
       let data = empty(file.name);
       const read = useVision && ready ? await authorizeVision() : null;
-      if (file.name.toLowerCase().endsWith(".pdf"))
+      if (r.cad) data.cad = initialCAD(r.cad);
+      if (r.cad || file.name.toLowerCase().endsWith(".pdf"))
         data = await analyzeFile(r, data, token.signal, null, progress);
       else {
         await r.render(document.createElement("canvas"), 1);
@@ -849,7 +853,7 @@ export default function Drawings({ t }: { t: Translate }) {
         token.signal.throwIfAborted();
         await commit(
           validate(next, current.pages),
-          "PDF vector · " + (all ? "*" : page),
+          (reader.cad ? "CAD vector · " : "PDF vector · ") + (all ? "*" : page),
           token.signal,
         );
       } finally {
@@ -911,7 +915,7 @@ export default function Drawings({ t }: { t: Translate }) {
           {t("فتح مخطط محلي", "Open local drawing")}
           <input
             type="file"
-            accept=".pdf,.png,.jpeg,.jpg,.tiff,.tif"
+            accept=".dxf,.pdf,.png,.jpeg,.jpg,.tiff,.tif"
             disabled={busy}
             onChange={(ev) => {
               const f = ev.target.files?.[0];
@@ -1008,10 +1012,10 @@ export default function Drawings({ t }: { t: Translate }) {
           {t("التقارير الهندسية", "Engineering reports")} ↗
         </a>
         <small>
-          PDF · PNG · JPEG · TIFF · 30 MB · 300{" "}
+          DXF · PDF · PNG · JPEG · TIFF · 30 MB · 300{" "}
           {t(
-            "صفحة. لا يتوفر قارئ DWG أو DXF.",
-            "pages. DWG and DXF readers unavailable.",
+            "صفحة. DXF نصي فقط. حوّل DWG إلى DXF قبل الرفع.",
+            "pages. Text DXF only. Export DWG to DXF first.",
           )}
         </small>
       </section>
@@ -1028,8 +1032,8 @@ export default function Drawings({ t }: { t: Translate }) {
         </label>
         <small>
           {t(
-            "الافتراضي نصوص PDF محلياً وإدخال يدوي للصور.",
-            "Default: local PDF text and manual image review.",
+            "الافتراضي نصوص PDF وDXF محلياً وإدخال يدوي للصور.",
+            "Default: local PDF and DXF text and manual image review.",
           )}
         </small>
         {apiOrigin && (
@@ -1490,12 +1494,62 @@ export default function Drawings({ t }: { t: Translate }) {
           {data.project_report.executive_summary && (
             <p>{data.project_report.executive_summary}</p>
           )}
+          {reader.cad && data.cad && (
+            <CadPanel
+              key={d.id + "/" + page}
+              t={t}
+              page={page}
+              cad={reader.cad}
+              data={data}
+              point={point}
+              jump={jump}
+              edit={editor}
+              group={group}
+              redraw={() => reload((n) => n + 1)}
+              save={(next) =>
+                void run(async () => {
+                  const ctrl = new AbortController();
+                  job.current = ctrl;
+                  const before = new Set(reader.cad!.hide);
+                  reader.cad!.restore(next);
+                  try {
+                    const out = await analyzeFile(
+                      reader,
+                      next,
+                      ctrl.signal,
+                      null,
+                      progress,
+                    );
+                    await commit(out, "CAD", ctrl.signal);
+                    reload((n) => n + 1);
+                  } catch (err) {
+                    reader.cad!.hide.clear();
+                    before.forEach((k) => reader.cad!.hide.add(k));
+                    throw err;
+                  } finally {
+                    progress(0);
+                  }
+                })
+              }
+            />
+          )}
           <div className="planColumns">
             <section className="planViewport" dir="ltr">
               <div style={{ width: zoom + "%" }}>
                 <canvas
                   ref={canvas}
                   style={{ visibility: loading ? "hidden" : "visible" }}
+                  onPointerDown={(ev) => {
+                    if (reader.cad && ev.button === 0)
+                      ev.currentTarget.setPointerCapture(ev.pointerId);
+                  }}
+                  onPointerMove={(ev) => {
+                    if (reader.cad && ev.buttons === 1) {
+                      ev.currentTarget
+                        .closest(".planViewport")
+                        ?.scrollBy(-ev.movementX, -ev.movementY);
+                    }
+                  }}
                   onClick={(ev) => {
                     const rect = ev.currentTarget.getBoundingClientRect();
                     draw(undefined);
@@ -1618,7 +1672,11 @@ export default function Drawings({ t }: { t: Translate }) {
                             k.replaceAll("_", " "),
                           )}
                           {k === "original_unit" ? (
-                            <select name={k} defaultValue={d[k] ?? ""}>
+                            <select
+                              disabled={!!data.cad}
+                              name={k}
+                              defaultValue={d[k] ?? ""}
+                            >
                               <option value="">—</option>
                               {["m", "mm", "cm", "ft", "in"].map((x) => (
                                 <option key={x}>{x}</option>
@@ -1965,9 +2023,11 @@ export default function Drawings({ t }: { t: Translate }) {
                                   ? x.model
                                   : x.origin === "ocr"
                                     ? "OCR"
-                                    : x.origin === "pdf"
-                                      ? "PDF"
-                                      : ""}{" "}
+                                    : x.origin === "cad"
+                                      ? "CAD"
+                                      : x.origin === "pdf"
+                                        ? "PDF"
+                                        : ""}{" "}
                                 {x.confidence != null
                                   ? Math.round(x.confidence * 100) + "%"
                                   : ""}

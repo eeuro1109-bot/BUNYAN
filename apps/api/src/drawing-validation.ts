@@ -59,6 +59,7 @@ export async function authorize(
       : null;
     const fingerprint = hash([
       c.a.drawing,
+      c.a.cad,
       { ...c.e, calculation_status: null },
       c.links,
       gate.findings,
