@@ -1,5 +1,5 @@
 import { phrase, contains } from "./classification/terms.ts";
-import { nonElement } from "./classification/information.ts";
+import { information, nonElement } from "./classification/information.ts";
 import {
   normalize,
   symbols,
@@ -105,19 +105,20 @@ function combine(dest: Element, from: Element, shared = false) {
       else if (JSON.stringify(dest[k]) !== JSON.stringify(from[k])) conflict(k);
     }
   }
-  for (const p of from.source_references) {
-    if (dest.source_references.length >= 500) break;
-    if (
-      !dest.source_references.some(
-        (x) => x.page === p.page && x.x === p.x && x.y === p.y,
+  if (!shared)
+    for (const p of from.source_references) {
+      if (dest.source_references.length >= 500) break;
+      if (
+        !dest.source_references.some(
+          (x) => x.page === p.page && x.x === p.x && x.y === p.y,
+        )
       )
-    )
-      dest.source_references.push(p);
-  }
+        dest.source_references.push(p);
+    }
   for (const f of from.field_evidence) {
     if (dest.field_evidence.length >= 500) break;
     if (
-      !skip(f.field) &&
+      !skip(f.field.replace(/_(?:header|unit|review)$/, "")) &&
       !dest.field_evidence.some(
         (x) =>
           x.page === f.page &&
@@ -137,6 +138,7 @@ function combine(dest: Element, from: Element, shared = false) {
 }
 const editable = (e: Element) =>
   !e.cad &&
+  e.classification?.status !== "manual" &&
   e.review_status === "pending" &&
   e.extraction_method !== "manual" &&
   !e.field_evidence.some(
@@ -145,18 +147,33 @@ const editable = (e: Element) =>
 export function resolve(
   a: Analysis,
   observations: Element[],
-  marks: Mark[],
+  _marks: Mark[],
   refreshed?: (f: Element["field_evidence"][number]) => boolean,
 ) {
   // Matching tags identify a family, not a physical location.
   function sameSite(v: Element, e: Element) {
-    return (
-      v.element_id === e.element_id ||
-      v.source_references.some((p) =>
-        e.source_references.some(
-          (q) => q.page === p.page && q.x === p.x && q.y === p.y,
-        ),
-      )
+    if (v.element_id && v.element_id === e.element_id) return true;
+    if (v.cad || e.cad) return !!v.cad && v.cad.id === e.cad?.id;
+    const a = v.source_references[0],
+      b = e.source_references[0];
+    if (!a || !b || a.page !== b.page || a.x !== b.x || a.y !== b.y)
+      return false;
+    if (
+      v.element_type &&
+      e.element_type &&
+      phrase(v.element_type) !== phrase(e.element_type)
+    )
+      return false;
+    const marks = (x: Element) =>
+      x.field_evidence.find(
+        (f) => f.field === "tag_or_name" && f.origin === "cad",
+      )?.region_id;
+    if (marks(v) && marks(e) && marks(v) !== marks(e)) return false;
+    return ["instanceId", "axis", "grid", "location", "zone"].every(
+      (k) =>
+        v.additional_properties[k] == null ||
+        e.additional_properties[k] == null ||
+        v.additional_properties[k] === e.additional_properties[k],
     );
   }
   const byTag = new Map<string, Element[]>(),
@@ -232,7 +249,7 @@ export function resolve(
           floor(v) === floor(e) &&
           v.source_references.some(
             (q) =>
-              q.page === p.page && Math.hypot(p.x - q.x, p.y - q.y) < 0.006,
+              sameSite(v, e) && q.page === p.page && q.x === p.x && q.y === p.y,
           ) &&
           v.field_evidence.some(
             (f) =>
@@ -256,7 +273,9 @@ export function resolve(
       } else unresolved(e);
       continue;
     }
-    const ids = symbols(name);
+    const ids = symbols(name).filter(
+      (id) => !["grade", "sheet"].includes(information(id)),
+    );
     if (/^(?:all|typical|جميع|كافة|كل)\s/iu.test(name) || ids.length > 1) {
       notes.push(e);
       continue;
@@ -356,6 +375,7 @@ export function resolve(
       (e) =>
         e.tag_or_name &&
         (!floor(note) || floor(note) === floor(e)) &&
+        note.source_references[0]?.page === e.source_references[0]?.page &&
         (ids.length
           ? ids.includes(key(e.tag_or_name))
           : scope &&
@@ -372,25 +392,8 @@ export function resolve(
     }
     for (const e of targets) if (editable(e)) combine(e, note, true);
   }
-  for (const m of marks) {
-    const list = byTag.get(key(m.text));
-    if (!list) continue;
-    const level = a.sheets?.find((s) => s.page === m.page)?.floor;
-    const matches = list.filter(
-      (e) => !level || !e.floor_level || floor(e) === normalize(level),
-    );
-    const e = matches[0];
-    if (!e || matches.length !== 1 || !editable(e)) continue;
-    if (
-      e.source_references.length < 500 &&
-      !e.source_references.some(
-        (p) => p.page === m.page && p.x === m.x && p.y === m.y,
-      )
-    ) {
-      const { page, x, y } = m;
-      e.source_references.push({ page, x, y });
-    }
-  }
+  // Unqualified text marks remain in the page index. A reference in a
+  // note or legend cannot create a new physical occurrence.
   for (const e of a.extracted_elements) {
     if (!editable(e)) continue;
     e.category_id = null;

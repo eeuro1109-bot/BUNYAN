@@ -1,6 +1,6 @@
 import { spatialFor } from "../drawings/archive.ts";
 import type { Spatial } from "../drawings/spatial/model.ts";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { boq } from "../boq/store.ts";
 import { download, workbook } from "../boq/export.ts";
 import type { Translate } from "../preferences.tsx";
@@ -13,10 +13,19 @@ import {
   type Session,
   type RecordSet,
 } from "../drawings/archive.ts";
-import { report } from "./engine.ts";
+import { registry } from "../drawings/validation/registry.ts";
+import { report, type ReportMode } from "./engine.ts";
 import "../drawings/style.css";
 export default function Reports({ t }: { t: Translate }) {
-  useSyncExternalStore(boq.subscribe, boq.revision);
+  const rules = useSyncExternalStore(registry.subscribe, registry.revision);
+  const revision = useSyncExternalStore(boq.subscribe, boq.revision);
+  const [kind, setKind] = useState<ReportMode>("executive");
+  const [hidden, hide] = useState<string[]>([]);
+  const names = {
+    executive: t("التقرير التنفيذي المختصر", "Executive summary"),
+    detailed: t("التقرير الهندسي التفصيلي", "Detailed engineering report"),
+    audit: t("تقرير التدقيق الفني الكامل", "Full technical audit"),
+  };
   const [archive, set] = useState<RecordSet[]>(),
     [error, warn] = useState(false),
     [options, setOptions] = useState<Session[]>([]),
@@ -62,10 +71,14 @@ export default function Reports({ t }: { t: Translate }) {
         .map((r) => [r.data.drawing.id, r.data.drawing.file_name]),
     ).entries(),
   ];
-  const filtered = archive?.filter(
-    (r) =>
-      r.session === session &&
-      (mode === "project" || selected.includes(r.data.drawing.id)),
+  const filtered = useMemo(
+    () =>
+      archive?.filter(
+        (r) =>
+          r.session === session &&
+          (mode === "project" || selected.includes(r.data.drawing.id)),
+      ),
+    [archive, session, mode, selected],
   );
   const key = notesKey(session);
   useEffect(() => {
@@ -85,17 +98,36 @@ export default function Reports({ t }: { t: Translate }) {
     };
   }, [session, archive]);
   const ready = !!archive && (mode === "project" || !!filtered?.length);
-  const sheets = ready
-    ? report(
-        t,
-        filtered!,
-        mode === "project" ? notes : "",
-        mode === "project",
-        session,
-        archive!.filter((r) => r.session === session),
-        spatial,
-      )
-    : [];
+  const available = useMemo(
+    () =>
+      ready
+        ? report(
+            t,
+            filtered!,
+            mode === "project" ? notes : "",
+            mode === "project",
+            session,
+            archive!.filter((r) => r.session === session),
+            spatial,
+            kind,
+          )
+        : [],
+    [
+      ready,
+      t,
+      filtered,
+      mode,
+      notes,
+      archive,
+      session,
+      spatial,
+      kind,
+      revision,
+      rules,
+    ],
+  );
+  const sheets = available.filter((x) => !hidden.includes(x.name));
+  const signatures = t("التوقيعات", "Signatures");
   return (
     <div className="plans engineeringReport">
       <div className="card planBar noPrint">
@@ -104,13 +136,13 @@ export default function Reports({ t }: { t: Translate }) {
         <a href="#/boq">{t("جدول الكميات", "BOQ")}</a>
         <button
           data-variant="primary"
-          disabled={!ready}
+          disabled={!ready || !sheets.length}
           onClick={() => window.print()}
         >
           {t("طباعة أو حفظ PDF", "Print or save PDF")}
         </button>
         <button
-          disabled={!ready}
+          disabled={!ready || !sheets.length}
           onClick={() =>
             download(
               "xlsx",
@@ -124,6 +156,22 @@ export default function Reports({ t }: { t: Translate }) {
       </div>
       <section className="card noPrint">
         <div className="planBar">
+          <label>
+            {t("نوع التقرير", "Report format")}
+            <select
+              value={kind}
+              onChange={(ev) => {
+                setKind(ev.target.value as ReportMode);
+                hide([]);
+              }}
+            >
+              {Object.entries(names).map(([value, name]) => (
+                <option value={value} key={value}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
           <label>
             {t("جلسة التحليل", "Analysis session")}
             <select
@@ -175,12 +223,47 @@ export default function Reports({ t }: { t: Translate }) {
               </label>
             ))}
         </div>
+        {ready && (
+          <details>
+            <summary>
+              {t(
+                "أقسام المعاينة والطباعة والتصدير",
+                "Preview, print and export sections",
+              )}{" "}
+              ({sheets.length}/{available.length})
+            </summary>
+            <div className="planBar">
+              <button onClick={() => hide([])}>
+                {t("تحديد الكل", "Select all")}
+              </button>
+              <button onClick={() => hide(available.map((s) => s.name))}>
+                {t("إلغاء التحديد", "Deselect all")}
+              </button>
+              {available.map(({ name }) => (
+                <label key={name}>
+                  <input
+                    type="checkbox"
+                    checked={!hidden.includes(name)}
+                    onChange={(ev) =>
+                      hide(
+                        ev.target.checked
+                          ? hidden.filter((v) => v !== name)
+                          : [...hidden, name],
+                      )
+                    }
+                  />
+                  {name}
+                </label>
+              ))}
+            </div>
+          </details>
+        )}
       </section>
       <header className="reportTitle">
         <strong>BUNYAN | بنيان</strong>
         <span>
-          {t("التقرير الهندسي", "Engineering report")} · {boq.settings.project}{" "}
-          · {boq.settings.report} · {boq.settings.date}
+          {names[kind]} · {boq.settings.project} · {boq.settings.report} ·{" "}
+          {boq.settings.date}
         </span>
       </header>
       <details key={key + notes} className="card noPrint">
@@ -228,38 +311,47 @@ export default function Reports({ t }: { t: Translate }) {
       {!ready && archive && (
         <p>{t("اختر مخططاً لعرض التقرير", "Choose at least one drawing")}</p>
       )}
-      {sheets.map(({ name, rows }) => (
-        <section className="card" key={name}>
-          <h2>{name}</h2>
-          {rows.length < 2 ? (
-            <p>{t("لا توجد سجلات", "No records")}</p>
-          ) : (
-            <div className="planScroll">
-              <table>
-                <thead>
-                  <tr>
-                    {rows[0]?.map((c, i) => (
-                      <th key={i}>{c}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.slice(1).map((r, j) => (
-                    <tr key={j}>
-                      {r.map((c, i) => (
-                        <td dir="auto" key={i}>
-                          {c == null || c === "" ? "—" : c}
-                        </td>
+      {sheets
+        .filter((s) => s.name !== signatures)
+        .map(({ name, rows }) => (
+          <section className="card" key={name}>
+            <h2>{name}</h2>
+            {rows.length < 2 ? (
+              <p>{t("لا توجد سجلات", "No records")}</p>
+            ) : (
+              <div className="planScroll">
+                <table>
+                  <thead>
+                    <tr>
+                      {rows[0]?.map((c, i) => (
+                        <th key={i}>{c}</th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      ))}
-      {ready && (
+                  </thead>
+                  <tbody>
+                    {rows.slice(1).map((r, j) => (
+                      <tr
+                        key={j}
+                        className={
+                          r.some((c) => typeof c === "string" && c.length > 450)
+                            ? "longRow"
+                            : undefined
+                        }
+                      >
+                        {r.map((c, i) => (
+                          <td dir="auto" key={i}>
+                            {c == null || c === "" ? "—" : c}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        ))}
+      {sheets.some((s) => s.name === signatures) && (
         <footer className="signatures">
           <span>{t("إعداد", "Prepared by")} ....................</span>
           <span>{t("مراجعة", "Checked by")} ....................</span>

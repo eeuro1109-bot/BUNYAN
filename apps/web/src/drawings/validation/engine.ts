@@ -1,3 +1,4 @@
+import { coordinateValue } from "../observations.ts";
 import { Graph } from "../knowledge/graph.ts";
 import { inspect } from "../knowledge/query.ts";
 import { update } from "../knowledge/engine.ts";
@@ -86,7 +87,8 @@ rule(
         if (
           raw == null ||
           !cfg.factor ||
-          (e.dimensions_m[field] !== raw * cfg.factor &&
+          (e.dimensions_m[field] !== coordinateValue(raw, cfg.factor) &&
+            e.dimensions_m[field] !== raw * cfg.factor &&
             !e.field_evidence.some(
               (f) =>
                 f.field === field && f.method === "manual" && f.quote?.trim(),
@@ -169,7 +171,11 @@ rule(
   "وحدات القياس والتحويل إلى المتر",
   "Units and metre conversion",
   ({ e, a }) => {
-    const unit = a.drawing.original_unit;
+    // The drawing unit of a DXF is a coordinate unit, not proof for annotations.
+    const unit = e.cad
+      ? e.cad.unit
+      : (a.sheets?.find((s) => s.page === e.source_references[0]?.page)?.unit ??
+        (a.cad ? null : a.drawing.original_unit));
     for (const f of e.field_evidence) {
       const k = fields.find(
         (x) => x === f.field.replace(/^dimensions_m\./, ""),

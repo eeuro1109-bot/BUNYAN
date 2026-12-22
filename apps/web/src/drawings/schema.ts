@@ -59,6 +59,16 @@ export const evidence = position.extend({
   file_id: text.optional(),
   region_id: text.optional(),
   region_box: box.optional(),
+  conversion: z
+    .strictObject({
+      raw: text,
+      unit: text,
+      factor: text,
+      value: text,
+      base: text,
+      source: text,
+    })
+    .optional(),
   ocr_line: z.int().nonnegative().optional(),
   model: text.optional(),
 });
@@ -160,6 +170,11 @@ export const analysis = z.strictObject({
         floor: maybe,
         revision: maybe,
         unit: maybe,
+        discipline: maybe.optional(),
+        coordinateUnit: maybe.optional(),
+        cadEntities: z.int().nonnegative().optional(),
+        textRead: z.boolean().optional(),
+        textFailed: z.boolean().optional(),
         information: inventory.optional(),
         vector: profile.optional(),
         ocr: z

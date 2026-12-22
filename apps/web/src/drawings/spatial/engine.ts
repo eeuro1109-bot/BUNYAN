@@ -427,8 +427,7 @@ export async function resolveSpatial(
             ...refs.slice(0, 32),
             ...group.slice(Math.max(0, i - 4), i).filter((x) => !refSet.has(x)),
           ];
-      if (refs.length > 32 || (i > 4 && group.length - refSet.size > 5))
-        limit();
+      if (refs.length > 32) limit();
       for (const q of candidates) {
         const b = elements.get(q.instance)!,
           vb = views.get(q.view)!,
@@ -439,7 +438,7 @@ export async function resolveSpatial(
           va.number &&
           va.number === vb.number &&
           (va.revision !== vb.revision || va.edition !== vb.edition);
-        const grid = ["axis", "grid", "level"].some(
+        const grid = ["axis", "grid"].some(
           (k) =>
             a.additional_properties[k] != null &&
             a.additional_properties[k] === b.additional_properties[k],
@@ -460,6 +459,28 @@ export async function resolveSpatial(
           explicit ||
           o.instance === q.instance ||
           (sameFloor && (grid || sameType));
+        if (o.instance === q.instance && o.view === q.view) continue;
+        const first = a.additional_properties.instanceId,
+          second = b.additional_properties.instanceId;
+        const distinct = first && second && first !== second;
+        const samePosition = o.view === q.view && o.x === q.x && o.y === q.y;
+        const commonShape =
+          o.view === q.view && o.shapes.some((id) => q.shapes.includes(id));
+        const distinctPlacement =
+          o.view === q.view && !samePosition && !commonShape;
+        if (
+          o.instance !== q.instance &&
+          !refSet.has(q) &&
+          !refSet.has(o) &&
+          !explicit &&
+          !revision &&
+          !(first && first === second) &&
+          (distinct || distinctPlacement || scope)
+        ) {
+          if (sameType)
+            emit(o, q, "sameType", evidence(q, q.source, tag), 0.5, false);
+          continue;
+        }
         const kind: Kind =
           k === "schedule"
             ? "schedule"

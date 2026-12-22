@@ -24,21 +24,7 @@ import {
   writtenLength,
 } from "./evidence.ts";
 import { Overlay, paths, pick } from "./Overlay.tsx";
-export function vectorStatus(v: Profile | undefined, t: Translate) {
-  if (!v) return t("لم يُفحص", "Not scanned");
-  return (
-    {
-      ready: t("مسارات أصلية", "Native paths"),
-      partial: t("قراءة جزئية", "Partial"),
-      empty: t("لا مسارات ظاهرة", "No visible paths"),
-      raster: t("صفحة مصوّرة", "Raster page"),
-      limit: t("تجاوز حد التعقيد", "Complexity limit"),
-      failed: t("تعذّرت القراءة", "Read failed"),
-    }[v.state] +
-    " · " +
-    v.count
-  );
-}
+import { vectorStatus } from "../status.ts";
 type Props = {
   row: RecordSet;
   sheet: Sheet;

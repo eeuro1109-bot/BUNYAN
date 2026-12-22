@@ -1,3 +1,4 @@
+import { coordinateValue } from "../observations.ts";
 import { useEffect, useMemo, useState } from "react";
 import {
   blank,
@@ -70,8 +71,12 @@ function candidate(a: Analysis, f: Feature, p: Position) {
         : f.source.type === "CIRCLE"
           ? "diameter"
           : null;
-    if (field && f.measures[field] && f.measures[field] * factor <= 1e9) {
-      e.dimensions_m[field] = f.measures[field] * factor;
+    if (
+      field &&
+      f.measures[field] &&
+      coordinateValue(f.measures[field], factor) <= 1e9
+    ) {
+      e.dimensions_m[field] = coordinateValue(f.measures[field], factor);
       evidence(
         field,
         field +
@@ -82,6 +87,15 @@ function candidate(a: Analysis, f: Feature, p: Position) {
           " m · " +
           (cfg.approval || "$INSUNITS " + cfg.code),
       );
+      if (cfg.unit)
+        e.field_evidence.at(-1)!.conversion = {
+          raw: String(f.measures[field]),
+          unit: cfg.unit,
+          factor: String(factor),
+          base: "m",
+          value: String(e.dimensions_m[field]),
+          source: cfg.approval || "$INSUNITS " + cfg.code,
+        };
     }
     if (
       ["LWPOLYLINE", "POLYLINE"].includes(f.source.type) &&
@@ -91,7 +105,10 @@ function candidate(a: Analysis, f: Feature, p: Position) {
     ) {
       e.geometry = {
         shape: "polygon",
-        coordinates: f.points.map(([x, y]) => [x * factor, y * factor]),
+        coordinates: f.points.map(([x, y]) => [
+          coordinateValue(x, factor),
+          coordinateValue(y, factor),
+        ]),
         segments: [],
       };
       evidence("geometry", "WCS × " + factor + " m · " + f.id);
@@ -496,7 +513,7 @@ export function Panel({
                   ? "°"
                   : s.model && cfg.factor && k !== "recorded"
                     ? " → " +
-                      v * cfg.factor ** (k === "area" ? 2 : 1) +
+                      coordinateValue(v, cfg.factor, k === "area" ? 2 : 1) +
                       (k === "area" ? " m²" : " m")
                     : ""}
               </span>

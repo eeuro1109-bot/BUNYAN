@@ -304,6 +304,18 @@ export async function classifyDocument(
   a: Analysis,
   signal: AbortSignal,
 ) {
+  // Do not erase CAD, reviewed, edited or measured records on reclassification.
+  a.extracted_elements = a.extracted_elements.filter(
+    (e) =>
+      e.cad ||
+      e.review_status !== "pending" ||
+      e.extraction_method === "manual" ||
+      e.classification?.status === "manual" ||
+      e.field_evidence.some(
+        (f) => f.method === "manual" || f.method === "measured",
+      ) ||
+      !nonElement(e),
+  );
   const index = catalog(),
     aliases = readAliases(row.project);
   const map = await contexts(a, row, signal);

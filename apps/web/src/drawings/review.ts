@@ -6,10 +6,19 @@ export function identity(a: Analysis, e: Element) {
   const instance = e.additional_properties.instanceId;
   if (typeof instance === "string" && instance.trim())
     return JSON.stringify(["instance", instance.trim()]);
+  if (e.cad) return JSON.stringify(["cad", a.drawing.id, e.cad.id]);
+  const p = e.source_references[0];
+  const axis = ["axis", "grid", "location", "zone"].map((k) =>
+    key(String(e.additional_properties[k] ?? "")),
+  );
+  // A mark denotes a type until an occurrence is anchored. Compare separate
+  // views through spatial evidence, not the mark index.
   return JSON.stringify([
-    ...["axis", "grid", "location", "zone"].map((k) =>
-      key(String(e.additional_properties[k] ?? "")),
-    ),
+    a.drawing.id,
+    p?.page,
+    p?.x,
+    p?.y,
+    ...axis,
     key(e.floor_level ?? a.drawing.floor_level),
     key(e.tag_or_name),
   ]);
@@ -64,11 +73,11 @@ export function conflicts(
       [
         other.drawing.sheet_number ?? other.drawing.file_name,
         f.source_references[0]?.page,
-        diff.join(", ") || "×2",
+        diff.join(", ") || "?",
       ].join(" · "),
     );
   }
-  return issues;
+  return [...new Set(issues)];
 }
 export function uncertain(e: Element) {
   const present = [
@@ -96,6 +105,14 @@ export function uncertain(e: Element) {
         ? ["category_id"]
         : []),
       ...(e.conflicting_fields ?? []),
+      ...(e.field_evidence.some((f) => f.field === "size_review") &&
+      !e.field_evidence.some(
+        (f) =>
+          f.method === "manual" &&
+          (f.field === "properties" || fields.some((k) => f.field === k)),
+      )
+        ? ["size"]
+        : []),
       ...present.filter(
         (k) =>
           !e.field_evidence.some(

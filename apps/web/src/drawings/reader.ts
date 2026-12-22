@@ -269,22 +269,38 @@ export function extract(mark: Mark) {
 }
 export function titleBlock(marks: Mark[]) {
   const result: Partial<Analysis["drawing"]> = {};
+  const ambiguous = new Set<keyof Analysis["drawing"]>();
   for (const m of marks) {
-    const match = m.text.match(
-      /^(sheet|لوحة|revision|rev|إصدار|floor|طابق|scale|مقياس|units?|الوحدة|وحدة|type|نوع)\s*[:=]\s*(.+)$/i,
+    const before = { ...result };
+    const title = m.text
+      .trim()
+      .replace(
+        /^(?:(?:all )?dimensions? (?:are )?in|(?:جميع )?الأبعاد (?:بوحدة|بالـ?))\s*/iu,
+        "Units: ",
+      );
+    const match = title.match(
+      /^(sheet(?:\s+(?:no\.?|number))?|drawing\s+(?:no\.?|number)|رقم اللوحة|لوحة|revision|rev|إصدار|floor(?: level)?|storey|طابق|الطابق|الدور|scale|مقياس|مقياس الرسم|(?:drawing |dimension )?units?|الوحدة|وحدة|وحدة الأبعاد|drawing type|discipline|التخصص|نوع اللوحة|type|نوع)\s*[:=]\s*(.+)$/i,
     );
     if (!match) continue;
     const [, key, value] = match;
-    if (/sheet|لوحة/i.test(key!)) result.sheet_number = value!;
+    if (/sheet|^drawing (?:no|number)|^(?:رقم )?لوحة|رقم اللوحة/i.test(key!))
+      result.sheet_number = value!;
     else if (/rev|إصدار/i.test(key!)) result.revision = value!;
-    else if (/floor|طابق/i.test(key!)) result.floor_level = value!;
+    else if (/floor|storey|طابق|الدور/i.test(key!)) result.floor_level = value!;
     else if (/scale|مقياس/i.test(key!)) result.scale = value!;
-    else if (/type|نوع/i.test(key!)) result.drawing_type = value!;
+    else if (/type|نوع|discipline|التخصص/i.test(key!))
+      result.drawing_type = value!;
     else {
       const units: Record<
         string,
         NonNullable<Analysis["drawing"]["original_unit"]>
       > = {
+        millimeters: "mm",
+        millimetres: "mm",
+        meters: "m",
+        metres: "m",
+        متر: "m",
+        مليمتر: "mm",
         mm: "mm",
         cm: "cm",
         m: "m",
@@ -298,7 +314,10 @@ export function titleBlock(marks: Mark[]) {
       const u = units[value!.trim().toLowerCase()];
       if (typeof u === "string") result.original_unit = u;
     }
+    for (const k of Object.keys(before) as (keyof Analysis["drawing"])[])
+      if (before[k] !== result[k]) ambiguous.add(k);
   }
+  for (const k of ambiguous) delete result[k];
   return result;
 }
 

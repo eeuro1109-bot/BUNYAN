@@ -333,7 +333,10 @@ export function update(
       parts.set("ambiguous:" + k, {
         stamp: JSON.stringify(list),
         build: () => {
-          const w = fragment({ source: "Repeated tag", at: null });
+          const w = fragment({
+            source: "Coincident source or instance ID",
+            at: null,
+          });
           for (const n of list.slice(1))
             w.edge(list[0]!, "CONFLICTS_WITH", n, "pending");
           return w.finish();

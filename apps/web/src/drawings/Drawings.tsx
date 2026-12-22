@@ -14,7 +14,7 @@ import { classifyDocument } from "./classification/engine.ts";
 import { ClassificationPanel, Decision } from "./classification/Panel.tsx";
 import { information } from "./classification/information.ts";
 import { caption } from "./classification/labels.ts";
-import VectorPanel, { vectorStatus } from "./vector/Panel.tsx";
+import VectorPanel from "./vector/Panel.tsx";
 import { extractPages } from "./vector/engine.ts";
 import OCRPanel from "./ocr/Panel.tsx";
 import { LocalOCR } from "./ocr/provider.ts";
@@ -1027,8 +1027,8 @@ export default function Drawings({
         <small>
           DXF · PDF · PNG · JPEG · TIFF · 30 MB · 300{" "}
           {t(
-            "صفحة. DXF نصي فقط. حوّل DWG إلى DXF قبل الرفع.",
-            "pages. Text DXF only. Export DWG to DXF first.",
+            "صفحة. تُقرأ النصوص والكيانات المدعومة من ملفات DXF بصيغة ASCII. حوّل DWG إلى DXF قبل الرفع.",
+            "pages. ASCII DXF supports text and geometry. Export DWG to DXF first.",
           )}
         </small>
       </section>
@@ -1446,7 +1446,11 @@ export default function Drawings({
               {t("نتائج معالجة الصفحات", "Page processing results")}
             </summary>
             <div style={{ maxHeight: "14rem", overflow: "auto" }}>
-              {pageDetails(data, t).map((s) => (
+              {pageDetails(data, t, {
+                vision: ready,
+                ocr: ocrStatus,
+                vector: !!reader.vectors,
+              }).map((s) => (
                 <div className="planBar" key={s.id}>
                   <button onClick={() => jump({ ...center, page: s.page })}>
                     {t("صفحة", "Page")} {s.page}
@@ -1454,12 +1458,6 @@ export default function Drawings({
                   <span>
                     {s.message} · {t("العناصر", "Elements")} {s.elements.length}
                   </span>
-                  {reader.vectors && (
-                    <small>
-                      {t("متجهات", "Vectors")} · {vectorStatus(s.vector, t)}
-                    </small>
-                  )}
-                  {s.ocr && <small>OCR · {s.ocr.words.length}</small>}
                   {s.regions && (
                     <small>
                       {t("المناطق المكتملة", "Completed regions")}{" "}

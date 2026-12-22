@@ -119,9 +119,11 @@ export async function contexts(
       );
       if (proof.length >= 20) break;
     }
+    const page = a.sheets?.find((s) => s.page === e.source_references[0]?.page);
+    const discipline = page?.discipline ?? a.drawing.drawing_type;
     const scope = [
-      a.drawing.drawing_type,
-      e.floor_level ?? a.drawing.floor_level,
+      discipline,
+      e.floor_level ?? page?.floor ?? a.drawing.floor_level,
     ]
       .join(" ")
       .trim();
@@ -130,7 +132,7 @@ export async function contexts(
       scope,
       legends: [],
       near: [],
-      discipline: a.drawing.drawing_type?.match(disciplinePattern)?.[0] ?? null,
+      discipline: discipline?.match(disciplinePattern)?.[0] ?? null,
     });
     for (const n of new Set(
       [...e.source_references, ...e.field_evidence].map((p) => p.page),

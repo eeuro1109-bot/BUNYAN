@@ -198,7 +198,10 @@
     break-inside: avoid;
   }
   .engineeringReport table {
-    table-layout: fixed;
+    table-layout: auto;
+    width: 100%;
+    min-width: 0;
+    border-collapse: collapse;
   }
 }
 .fileChoice {
@@ -231,16 +234,7 @@
 }
 @media print {
   body:has(.engineeringReport)
-    :is(
-      .noPrint,
-      button,
-      nav,
-      aside,
-      .bar,
-      .skip,
-      .signatures,
-      .engineeringReport a
-    ) {
+    :is(.noPrint, button, nav, aside, .bar, .skip, .engineeringReport a) {
     display: none !important;
   }
   .engineeringReport .card.noPrint {
@@ -254,8 +248,9 @@
     display: table-header-group;
   }
   .engineeringReport :is(th, td) {
-    padding: 1.4mm;
-    line-height: 1.45;
+    padding: 1mm;
+    line-height: 1.35;
+    white-space: normal;
     overflow-wrap: anywhere;
     text-align: start;
   }
@@ -271,10 +266,12 @@
   .engineeringReport .planScroll {
     margin-bottom: 4mm !important;
   }
-  .engineeringReport section:last-of-type {
-    break-inside: avoid;
+  .engineeringReport tr.longRow {
+    page-break-inside: auto;
+    break-inside: auto;
   }
-  .engineeringReport section:last-of-type td {
+  .engineeringReport .signatures {
+    break-inside: avoid;
     height: 14mm;
   }
 }

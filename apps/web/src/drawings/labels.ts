@@ -10,6 +10,20 @@ const labels: Record<string, string> = {
   workFrontM: "مسافة العمل أماماً (م)",
   workBackM: "مسافة العمل خلفاً (م)",
   size: "الأبعاد المكتوبة",
+  size_review: "ترتيب الأبعاد يحتاج مراجعة",
+  area: "المساحة",
+  volume: "الحجم",
+  massFlow: "التدفق الكتلي",
+  energy: "الطاقة",
+  stress: "الإجهاد",
+  time: "الزمن",
+  spacing: "التباعد",
+  mass: "الكتلة",
+  density: "الكثافة",
+  pressure: "الضغط",
+  flow: "التدفق",
+  force: "القوة",
+  power: "القدرة",
   drawing_type: "نوع اللوحة",
   sheet_number: "رقم اللوحة",
   revision: "الإصدار",
@@ -91,18 +105,21 @@ export function label(field: string, t: Translate): string {
       ? field
       : field
           .replace(/^(?:drawing|dimensions_m|additional_properties)\./, "")
-          .replace(/_(header|unit)$/, "");
+          .replace(/_(header|unit)$/, "")
+          .replace(/^(?!size_review$)(.+)_review$/, "$1");
   const title = t(
     Object.hasOwn(labels, k) ? labels[k]! : k.replaceAll("_", " "),
     k.replaceAll("_", " "),
   );
   return (
     title +
-    (field.endsWith("_header")
-      ? t(" · عنوان العمود", " · header")
-      : field.endsWith("_unit") && field !== "original_unit"
-        ? t(" · وحدة الرسم", " · units")
-        : "")
+    (field.endsWith("_review") && field !== "size_review"
+      ? t(" · يحتاج مراجعة", " · review needed")
+      : field.endsWith("_header")
+        ? t(" · عنوان العمود", " · header")
+        : field.endsWith("_unit") && field !== "original_unit"
+          ? t(" · وحدة الرسم", " · units")
+          : "")
   );
 }
 export function issueLabel(v: string, t: Translate) {

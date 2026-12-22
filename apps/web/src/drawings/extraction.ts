@@ -3,6 +3,7 @@ import { type Mark, type Reader, titleBlock, pageIndex } from "./reader.ts";
 import { categories, missing } from "./bridge.ts";
 import { type VisionJob, analyzeSheet } from "./engineering-vision.ts";
 import { proof } from "./observations.ts";
+import { visible } from "./cad/reader.ts";
 import { observations } from "./schedules.ts";
 import { resolve } from "./resolution.ts";
 export function summarize(a: Analysis) {
@@ -68,7 +69,8 @@ export async function analyzeFile(
       processing = "failed";
       marks = prior?.marks ?? [];
     }
-    if (processing !== "failed" && r.textPage) textPages.add(page);
+    const textFailed = processing === "failed";
+    if (!textFailed && r.textPage) textPages.add(page);
     if (visual) {
       try {
         const sheet = await analyzeSheet(r, page, marks, visual, signal);
@@ -86,7 +88,10 @@ export async function analyzeFile(
         processing = "fallback";
       }
     }
-    const local = observations(marks);
+    const local = observations(marks, a.cad?.unit);
+    const space = r.cad?.doc.spaces[page - 1],
+      hidden = r.cad?.hide;
+
     if (data) {
       const meta = (a.drawing_evidence ??= []);
       for (const f of data.drawing_evidence ?? []) {
@@ -145,14 +150,29 @@ export async function analyzeFile(
         title.revision ?? previous?.revision ?? data?.drawing.revision ?? null,
       floor,
       processing,
+      textRead: textPages.has(page),
+      textFailed,
+      discipline:
+        title.drawing_type ??
+        previous?.discipline ??
+        data?.drawing.drawing_type ??
+        null,
+      ...(space && hidden
+        ? {
+            coordinateUnit: local.coordinateUnit ?? null,
+            cadEntities: space.items.filter(
+              (f) =>
+                visible(f, hidden) &&
+                !["TEXT", "MTEXT", "ATTRIB", "ATTDEF"].includes(f.source.type),
+            ).length,
+          }
+        : {}),
       ...(regions ? { regions } : {}),
       ...(paper ? { paper } : {}),
       unresolved: local.unresolved,
       unit:
-        title.original_unit ??
-        previous?.unit ??
-        data?.drawing.original_unit ??
-        null,
+        local.writtenUnit ??
+        (r.cad ? null : (data?.drawing.original_unit ?? null)),
     });
     index.push({ page, marks, table_candidates: pageIndex(marks) });
     for (const m of marks) {
@@ -275,12 +295,13 @@ export async function analyzeFile(
     pending,
     index.flatMap((p) => p.marks),
     (f) =>
-      f.origin === "pdf"
+      f.origin === "pdf" || (f.origin === "cad" && !!r.cad)
         ? textPages.has(f.page)
         : f.origin === "vision" &&
           visionPages.has(f.page) &&
           (!visual?.scope?.region || f.region_id === visual.scope.region.id),
   );
+  const singleTitle = r.pages === 1 ? titleBlock(index[0]?.marks ?? []) : {};
   const meta = (a.drawing_evidence ??= []);
   for (const m of index.flatMap((p) => p.marks)) {
     for (const [k, value] of Object.entries(titleBlock([m]))) {
@@ -303,7 +324,12 @@ export async function analyzeFile(
           confidence: null,
           quote: m.text,
         });
-      if (r.pages === 1 && value && !a.drawing[k as keyof Analysis["drawing"]])
+      if (
+        r.pages === 1 &&
+        value &&
+        singleTitle[k as keyof Analysis["drawing"]] === value &&
+        !a.drawing[k as keyof Analysis["drawing"]]
+      )
         Object.assign(a.drawing, { [k]: value });
     }
   }

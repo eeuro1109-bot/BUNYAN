@@ -5,8 +5,39 @@ export const numbers = (v: string) =>
     .replace(/[٠-٩۰-۹]/g, (c) => String(c.charCodeAt(0) & 15))
     .replaceAll("٫", ".");
 
+// Only unequivocal annotation records. Preserve the source mark in the page index.
+export function annotation(raw: string) {
+  const s = numbers(raw).trim();
+  if (
+    /^(?:[A-Z]{1,4}[-_]\d{2,5}|A[0-4])\s+(?:sheet|scale|level|floor|plan|title|section|layout|drawing|مخطط|لوحة|مقياس|مسقط|الطابق)/iu.test(
+      s,
+    )
+  )
+    return "sheet";
+  if (
+    /^(?:project\s+(?:name|title|no\.?)|اسم المشروع|عنوان المشروع|revision|إصدار|رقم الإصدار|تاريخ الإصدار)\s*[:=]/iu.test(
+      s,
+    )
+  )
+    return "note";
+  if (
+    /^(?:A[0-4](?:\s*(?:landscape|portrait|عرضي|طولي|\(?\d+\s*[x×]\s*\d+\s*(?:mm)?\)?))?|(?:sheet|paper)\s+size\b.*|حجم (?:الورقة|اللوحة).*|(?:drawing|sheet)\s+(?:title|number|no\.?).*|عنوان (?:اللوحة|المخطط).*|[A-Z]{1,5}[-_]\d{2,5}(?:\s*[-:–]\s*.+)?)$/iu.test(
+      s,
+    )
+  )
+    return "sheet";
+  if (
+    /^(?:(?:project|client|consultant|drawn by|checked by|approved by|date|discipline|المشروع|اسم المشروع|المالك|الاستشاري|التاريخ|التخصص)\s*[:=]|(?:general|reinforcement|rebar|technical)\s+notes?\b|ملاحظات (?:التسليح|عامة)|(?:\d+\s*)?[Ø⌀Φ]\s*\d+\s*@|(?:architectural|structural|electrical|mechanical|plumbing|foundation|ground floor|roof|floor)\s+(?:layout|plan|drawing)\b|(?:المخطط|المسقط)\s+(?:المعماري|الانشائي|الإنشائي|الأفقي|الكهربائي))/iu.test(
+      s,
+    )
+  )
+    return "note";
+  return null;
+}
 export function information(raw: string): Kind {
   const s = numbers(raw).trim().replaceAll("−", "-");
+  const meta = annotation(s);
+  if (meta) return meta;
   if (
     /^(?:scale\b|مقياس|N\.?\s*T\.?\s*S\.?$|not to scale|بدون مقياس|\d+(?:\.\d+)?\s*:\s*\d+(?:\.\d+)?$)/iu.test(
       s,
@@ -97,6 +128,11 @@ export function nonElement(e: Element) {
   const tag = e.tag_or_name ?? "",
     type = e.element_type ?? "";
   const k = information(tag || type);
+  if (
+    [tag, type].some((x) => annotation(x)) &&
+    !e.field_evidence.some((f) => f.field === "tag_or_name_header")
+  )
+    return true;
   const named =
     type &&
     information(type) === "unknown" &&
