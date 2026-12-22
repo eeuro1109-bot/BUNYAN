@@ -8,19 +8,22 @@ export function identity(a: Analysis, e: Element) {
     return JSON.stringify(["instance", instance.trim()]);
   if (e.cad) return JSON.stringify(["cad", a.drawing.id, e.cad.id]);
   const p = e.source_references[0];
-  const axis = ["axis", "grid", "location", "zone"].map((k) =>
+  const axis = ["axis", "grid", "zone"].map((k) =>
     key(String(e.additional_properties[k] ?? "")),
   );
-  // A mark denotes a type until an occurrence is anchored. Compare separate
-  // views through spatial evidence, not the mark index.
+  // This key selects review candidates only. File/page IDs identify views,
+  // not physical instances. Without a named location, require a matching
+  // anchor as well as the tag and scope; never merge or post on this basis.
+  const tag = key(e.tag_or_name);
+  const location = key(String(e.additional_properties.location ?? ""));
+  const anchor = location ? ["location", location] : ["anchor", p?.x, p?.y];
   return JSON.stringify([
-    a.drawing.id,
-    p?.page,
-    p?.x,
-    p?.y,
+    "review",
+    a.session_id,
+    tag && (location || p) ? anchor : [a.drawing.id, e.element_id],
     ...axis,
     key(e.floor_level ?? a.drawing.floor_level),
-    key(e.tag_or_name),
+    tag,
   ]);
 }
 // A repeated mark is a review candidate, never a unique posting identifier.
