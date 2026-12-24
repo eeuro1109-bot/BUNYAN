@@ -44,34 +44,73 @@ export const foundationItems = {
   form: ["قوالب الأسس", "Foundation formwork", "m2", 9309],
   coupler: ["وصلات التسليح الميكانيكية", "Mechanical couplers", "each", 9310],
 } as const;
+export const pileItems = {
+  axis: ["الطول المحوري للركائز", "Pile axis", "m", 9401],
+  bored: ["حفر الركائز", "Pile drilling", "m", 9402],
+  rock: ["حفر الركائز بالصخر", "Rock socket drilling", "m", 9403],
+  drill: ["حجم حفر الركائز", "Pile bore volume", "m3", 9404],
+  drive: ["دق الركائز", "Driving", "m", 9405],
+  cast: ["خرسانة الركائز", "Pile concrete", "m3", 9406],
+  prefab: ["توريد ركيزة جاهزة", "Finished pile supply", "each", 9407],
+  fill: ["ملء الركائز", "Pile core filling", "m3", 9408],
+  install: ["تركيب أغلفة الركائز", "Casing installation", "m", 9409],
+  pull: ["سحب أغلفة الركائز", "Casing withdrawal", "m", 9410],
+  steel: ["مقاطع الركائز الفولاذية", "Pile sections", "kg", 9411],
+  paint: ["طلاء الركائز", "Pile coatings", "m2", 9412],
+  grout: ["حقن الركائز", "Pile grouting", "m3", 9413],
+  bar: ["تسليح الركائز", "Pile reinforcement", "t", 9414],
+  head: ["قطع رؤوس الركائز", "Pile trimming", "m", 9415],
+  haul: ["نقل نواتج الركائز", "Pile arisings haul", "m3", 9416],
+  waste: ["التخلص من نواتج الركائز", "Pile spoil disposal", "m3", 9417],
+  weld: ["لحام الركائز", "Pile welds", "m", 9418],
+  joints: ["وصلات قطع الركائز", "Pile segment joints", "each", 9419],
+  cap: ["خرسانة قبعات الركائز", "Pile cap concrete", "m3", 9420],
+  liquid: [
+    "استهلاك سائل حفر الركائز",
+    "Drilling fluid consumption",
+    "m3",
+    9421,
+  ],
+} as const;
+export const temporaryCategory = divisions.find((c) => c.code === "22")!;
 function seed(base: Base) {
-  for (const [role, [ar, en, unit, n]] of Object.entries(foundationItems)) {
-    const id = "shallow-" + role,
-      code = foundationCategory.code + ".I" + n;
-    if (base.getItem(id) || base.byCode(code)) continue;
-    try {
-      base.addItem({
-        id,
-        code,
-        categoryId: foundationCategory.id,
-        version: 1,
-        origin: "library",
-        name: { ar, en },
-        description: { ar, en },
-        unit,
-        measurement: { source: "unspecified", method: null, deductions: null },
-        referenceId: null,
-        calculation: bind("both", unit, "net"),
-      });
-    } catch (error) {
-      if (
-        !base
-          .items(foundationCategory.id)
-          .some(
-            (i) => i.unit === unit && (i.name.ar === ar || i.name.en === en),
-          )
-      )
-        throw error;
+  for (const [prefix, entries, parent] of [
+    ["shallow", foundationItems, foundationCategory],
+    ["pile", pileItems, foundationCategory],
+    ["temp-pile", pileItems, temporaryCategory],
+  ] as const) {
+    for (const [role, [ar, en, unit, n]] of Object.entries(entries)) {
+      const id = prefix + "-" + role,
+        code = parent.code + ".I" + n;
+      if (base.getItem(id) || base.byCode(code)) continue;
+      try {
+        base.addItem({
+          id,
+          code,
+          categoryId: parent.id,
+          version: 1,
+          origin: "library",
+          name: { ar, en },
+          description: { ar, en },
+          unit,
+          measurement: {
+            source: "unspecified",
+            method: null,
+            deductions: null,
+          },
+          referenceId: null,
+          calculation: bind("both", unit, "net"),
+        });
+      } catch (error) {
+        if (
+          !base
+            .items(parent.id)
+            .some(
+              (i) => i.unit === unit && (i.name.ar === ar || i.name.en === en),
+            )
+        )
+          throw error;
+      }
     }
   }
   return base;
@@ -95,7 +134,7 @@ export function openCatalogue(scope: string) {
       if (
         a.kind === "item" &&
         a.data.origin === "library" &&
-        a.data.id.startsWith("shallow-") &&
+        /^(shallow|pile|temp-pile)-/.test(a.data.id) &&
         a.data.version > 1
       )
         revisions.push(a);

@@ -116,7 +116,7 @@ function groupRows<T>(rows: T[], by: (row: T) => string) {
   return result;
 }
 const fmt = (x: Num) => x.toSignificantDigits(10).toString();
-function fields(
+export function fields(
   data: Record<string, string>,
   patch: (p: Record<string, string>) => void,
 ) {
@@ -161,7 +161,12 @@ function fields(
     );
   };
 }
-function editLine(r: Line, update: (p: Partial<Line>) => void) {
+export function editLine(
+  r: Line,
+  update: (p: Partial<Line>) => void,
+  pile = false,
+  externalPayment = false,
+) {
   const F = fields(r, update),
     shape = r.shape,
     manual = r.mode === "manual",
@@ -252,7 +257,21 @@ function editLine(r: Line, update: (p: Partial<Line>) => void) {
       )}
       {bar && (
         <>
-          {F("use", "الموضع", barKinds)}
+          {F(
+            "use",
+            "الموضع",
+            pile
+              ? [
+                  ...barKinds,
+                  "طولي",
+                  "كانة مضلعة",
+                  "كانة دائرية",
+                  "حلزون",
+                  "حلقة تقوية",
+                  "أشاير القبعة",
+                ]
+              : barKinds,
+          )}
           {F("direction", "الاتجاه / الطبقة")}
           {F("kind", "نوع الحديد")}
           {F("grade", "درجة الحديد")}
@@ -268,7 +287,7 @@ function editLine(r: Line, update: (p: Partial<Line>) => void) {
               ])}
               {F("layout", "التوزيع", ["fixed", "max", "pitch", "radial"])}
               {r.layout === "fixed" ? (
-                F("count", "العدد للأساس")
+                F("count", pile ? "العدد للركيزة" : "العدد للأساس")
               ) : (
                 <>
                   {r.layout === "radial"
@@ -277,7 +296,16 @@ function editLine(r: Line, update: (p: Partial<Line>) => void) {
                   {F("pitch", "التباعد المحوري")}
                 </>
               )}
-              {F("legs", "مستقيمات المحور  +  (0 للحلقة)")}
+              {pile && r.use === "حلزون" ? (
+                <>
+                  {F("coil", "قطر محور الحلزون m")}
+                  {F("step", "الخطوة m")}
+                  {F("turns", "عدد اللفات الفعلي")}
+                  {F("legs", "نهايات مستقيمة m أو 0")}
+                </>
+              ) : (
+                F("legs", "مستقيمات المحور  +  (0 للحلقة)")
+              )}
               {F("arcs", "أقواس R@° مفصولة بـ ;")}
               {F("hooks", "إجمالي الخطافات للقطعة")}
               {F("anchor", "التثبيت")}
@@ -336,8 +364,8 @@ function editLine(r: Line, update: (p: Partial<Line>) => void) {
             F("cut", "خصم موثق لكل وحدة / وجه")}
           {F("waste", "هدر % اختياري")}
           {F("supplyFactor", "أو معامل توريد ≥ 1")}
-          {F("pay", "دفع المجموعة بوحدة البند")}
-          {F("reason", "سند الكيل والخصم والتوريد")}
+          {!externalPayment && F("pay", "دفع المجموعة بوحدة البند")}
+          {!externalPayment && F("reason", "سند الكيل والخصم والتوريد")}
         </>
       )}
     </div>

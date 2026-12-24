@@ -14,6 +14,11 @@ import {
 } from "@bunyan/ui";
 export const routes = [
   {
+    path: "/takeoff/piles",
+    label: ["الأسس العميقة والركائز", "Deep foundations and piles"],
+    icon: Boxes,
+  },
+  {
     path: "/takeoff/foundations",
     label: ["الأسس السطحية", "Shallow foundations"],
     icon: Boxes,

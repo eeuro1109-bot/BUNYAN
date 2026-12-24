@@ -266,7 +266,21 @@ function steel(r: Line, s: Num, n: Num, cover: string | undefined) {
     : new D(0);
   const lap =
     r.laps || r.lap ? integer(r.laps!).mul(num(r.lap!)).mul(s) : new D(0);
-  const length = legs.add(arc).add(opt(r.hooks)).add(opt(r.anchor)).add(lap);
+  const spiral =
+    r.shape === "حلزون"
+      ? pi
+          .mul(num(r.coil!))
+          .pow(2)
+          .add(num(r.step!).pow(2))
+          .sqrt()
+          .mul(num(r.turns!))
+      : new D(0);
+  const length = legs
+    .add(spiral)
+    .add(arc)
+    .add(opt(r.hooks))
+    .add(opt(r.anchor))
+    .add(lap);
   check(
     r.weight === "approx" || r.weight === "density",
     "اختر طريقة وزن الحديد",
@@ -311,7 +325,10 @@ function contact(r: Line, L: (k: string) => Num) {
   check(r.shape === "face", "وجه غير صالح");
   return { q: L("l").mul(h), formula: "L × H" };
 }
-export function calculate(f: Foundation) {
+export function calculate(
+  f: Foundation,
+  sharedVolumes: ReadonlyMap<string, Num> = new Map(),
+) {
   const a = f.info,
     n = integer(a.n!),
     unit = a.unit as UnitId;
@@ -383,7 +400,9 @@ export function calculate(f: Foundation) {
         check(!b || !r.cut, "لا تجمع الخصم اليدوي والهندسي");
         const deductions = (
           b ? b.gross.minus(b.net) : r.cut ? num(r.cut, true) : new D(0)
-        ).mul(factor);
+        )
+          .mul(factor)
+          .add(sharedVolumes.get(r.id) ?? 0);
         const net = gross.minus(deductions);
         check(net.gt(0) && deductions.gte(0), "خصم زائد أو جزء متداخل بالكامل");
         if (units[u].dimension === "count")
