@@ -1,4 +1,5 @@
 import {
+  divisions,
   masonryWorks,
   initialMasonryWorksState,
   concreteWorks,
@@ -20,7 +21,62 @@ type Base = ReturnType<typeof createLibrary>;
 type Addition =
   | { kind: "category"; data: Parameters<Base["addCategory"]>[0] }
   | { kind: "item"; data: Parameters<Base["addItem"]>[0] };
-export let library = createLibrary({ formulas: rules });
+export const foundationCategory = divisions.find((c) => c.code === "03")!;
+export const foundationItems = {
+  base: ["خرسانة الأسس السطحية", "Shallow footing concrete", "m3", 9301],
+  blind: ["خرسانة النظافة للأسس", "Foundation blinding", "m3", 9302],
+  neck: ["رقاب الأعمدة للأسس", "Foundation pedestals", "m3", 9303],
+  beam: [
+    "جسور الربط والموازنة والحصيرة",
+    "Strap, tie and raft beams",
+    "m3",
+    9304,
+  ],
+  thick: [
+    "تغليظات ودرجات الأسس",
+    "Foundation thickening and steps",
+    "m3",
+    9305,
+  ],
+  grout: ["ملء التجاويف والحقن", "Filling and grouting", "m3", 9306],
+  masonry: ["أسس حجرية ومبنية", "Stone and masonry footings", "m3", 9307],
+  bar: ["حديد تسليح الأسس", "Foundation reinforcement", "t", 9308],
+  form: ["قوالب الأسس", "Foundation formwork", "m2", 9309],
+  coupler: ["وصلات التسليح الميكانيكية", "Mechanical couplers", "each", 9310],
+} as const;
+function seed(base: Base) {
+  for (const [role, [ar, en, unit, n]] of Object.entries(foundationItems)) {
+    const id = "shallow-" + role,
+      code = foundationCategory.code + ".I" + n;
+    if (base.getItem(id) || base.byCode(code)) continue;
+    try {
+      base.addItem({
+        id,
+        code,
+        categoryId: foundationCategory.id,
+        version: 1,
+        origin: "library",
+        name: { ar, en },
+        description: { ar, en },
+        unit,
+        measurement: { source: "unspecified", method: null, deductions: null },
+        referenceId: null,
+        calculation: bind("both", unit, "net"),
+      });
+    } catch (error) {
+      if (
+        !base
+          .items(foundationCategory.id)
+          .some(
+            (i) => i.unit === unit && (i.name.ar === ar || i.name.en === en),
+          )
+      )
+        throw error;
+    }
+  }
+  return base;
+}
+export let library = seed(createLibrary({ formulas: rules }));
 export let catalogueVersion = 0;
 export function openCatalogue(scope: string) {
   const key = "bunyan.library:" + encodeURIComponent(scope);
@@ -32,13 +88,29 @@ export function openCatalogue(scope: string) {
     if (a.kind === "item") return target.addItem(a.data);
     throw Error("Unknown definition");
   }
-  for (const a of additions) apply(base, a);
+  function restore(target: Base) {
+    // Restore pre-existing custom codes first, then revisions of built-in items.
+    const revisions: Addition[] = [];
+    for (const a of additions) {
+      if (
+        a.kind === "item" &&
+        a.data.origin === "library" &&
+        a.data.id.startsWith("shallow-") &&
+        a.data.version > 1
+      )
+        revisions.push(a);
+      else apply(target, a);
+    }
+    seed(target);
+    for (const a of revisions) apply(target, a);
+  }
+  restore(base);
   catalogueVersion = additions.length;
   let saved = raw;
   function save(a: Addition) {
     if (localStorage.getItem(key) !== saved) throw Error("Reload catalogue");
     const check = createLibrary({ formulas: rules });
-    for (const old of additions) apply(check, old);
+    restore(check);
     apply(check, a);
     const next = JSON.stringify([...additions, a]);
     localStorage.setItem(key, next);

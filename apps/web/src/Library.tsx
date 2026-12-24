@@ -18,7 +18,7 @@ import {
   Layers,
 } from "@bunyan/ui";
 import type { Translate } from "./preferences.tsx";
-import { library, type Editor } from "./library/catalog.ts";
+import { foundationCategory, library, type Editor } from "./library/catalog.ts";
 import LibraryEditor, { modeLabel, statusLabel } from "./library/Editor.tsx";
 import "./library/library.css";
 
@@ -239,6 +239,13 @@ export default function Library({ t, locale }: Props) {
                   " بنود",
                 "Masonry calculator · " + masonryWorks.items.length + " items",
               )}
+              <ChevronRight />
+            </a>
+          )}
+          {current?.id === foundationCategory.id && (
+            <a className="card" href="#/takeoff/foundations">
+              <Layers />
+              {t("حصر الأسس السطحية", "Shallow foundation takeoff")}
               <ChevronRight />
             </a>
           )}
