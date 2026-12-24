@@ -34,6 +34,7 @@ import { Mark, usePreferences, type Translate } from "./preferences.tsx";
 import { routes, currentRoute, subscribe, type Route } from "./routes.ts";
 import type { MasonryEntry } from "./masonry/model.ts";
 import type { ConcreteEntry } from "./concrete/model.ts";
+const Ancillary = lazy(() => import("./foundations/Ancillary.tsx"));
 const Piles = lazy(() => import("./piles/Piles.tsx"));
 const Foundations = lazy(() => import("./foundations/Foundations.tsx"));
 const Masonry = lazy(() => import("./masonry/Masonry.tsx"));
@@ -334,6 +335,7 @@ function Workspace() {
             "/takeoff/strip",
             "/takeoff/raft",
             "/takeoff/trench",
+            "/takeoff/ancillary",
             "/takeoff/piles",
             "/takeoff/foundations",
             "/takeoff/masonry",
@@ -360,6 +362,8 @@ function Workspace() {
                   <Drawings t={t} accessPass={accessPass} />
                 ) : route.path === "/reports" ? (
                   <Reports t={t} />
+                ) : route.path === "/takeoff/ancillary" ? (
+                  <Ancillary />
                 ) : route.path === "/takeoff/piles" ? (
                   <Piles t={t} />
                 ) : route.path === "/takeoff/foundations" ? (

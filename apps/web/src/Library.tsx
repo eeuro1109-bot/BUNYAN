@@ -243,6 +243,13 @@ export default function Library({ t, locale }: Props) {
             </a>
           )}
           {current?.id === foundationCategory.id && (
+            <a className="card" href="#/takeoff/ancillary">
+              <Layers />
+              {t("أعمال الأسس التكميلية والفحوصات", "Foundation works and tests")}
+              <ChevronRight />
+            </a>
+          )}
+          {current?.id === foundationCategory.id && (
             <a className="card" href="#/takeoff/piles">
               <Layers />
               {t("الأسس العميقة والركائز", "Deep foundations and piles")}

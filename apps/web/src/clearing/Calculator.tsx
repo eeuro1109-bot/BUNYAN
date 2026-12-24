@@ -104,6 +104,9 @@ export default function CalculatorPage({ t }: { t: T }) {
           )}
         </p>
       </div>
+      <a href="#/takeoff/ancillary">
+        {t("أعمال الأسس التكميلية والفحوصات", "Foundation works and tests")} ←
+      </a>
       <a href="#/takeoff/piles">
         {t("الأسس العميقة والركائز", "Deep foundations and piles")} ←
       </a>

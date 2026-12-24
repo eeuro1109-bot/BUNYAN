@@ -1,3 +1,4 @@
+import { families } from "../foundations/ancillaryCatalog.ts";
 import {
   divisions,
   masonryWorks,
@@ -73,11 +74,22 @@ export const pileItems = {
   ],
 } as const;
 export const temporaryCategory = divisions.find((c) => c.code === "22")!;
+const ancillarySeeds = Object.values(families).map(({ division, items }) => {
+  const entries: Record<string, readonly [string, string, UnitId, number]> = {};
+  for (const [id, ar, en, unit = "each"] of items)
+    entries[id] = [ar, en, unit, id];
+  return [
+    "ancillary",
+    entries,
+    divisions.find((c) => c.code === division)!,
+  ] as const;
+});
 function seed(base: Base) {
   for (const [prefix, entries, parent] of [
     ["shallow", foundationItems, foundationCategory],
     ["pile", pileItems, foundationCategory],
     ["temp-pile", pileItems, temporaryCategory],
+    ...ancillarySeeds,
   ] as const) {
     for (const [role, [ar, en, unit, n]] of Object.entries(entries)) {
       const id = prefix + "-" + role,
@@ -99,7 +111,7 @@ function seed(base: Base) {
             deductions: null,
           },
           referenceId: null,
-          calculation: bind("both", unit, "net"),
+          calculation: bind(ruleFor(unit) ? "both" : "manual", unit, "net"),
         });
       } catch (error) {
         if (
@@ -134,7 +146,7 @@ export function openCatalogue(scope: string) {
       if (
         a.kind === "item" &&
         a.data.origin === "library" &&
-        /^(shallow|pile|temp-pile)-/.test(a.data.id) &&
+        /^(shallow|pile|temp-pile|ancillary)-/.test(a.data.id) &&
         a.data.version > 1
       )
         revisions.push(a);

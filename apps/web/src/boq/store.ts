@@ -50,6 +50,14 @@ const schema = z.object({
   specification: text.default(""),
   unit,
   gross: num,
+  supplyAddition: num.optional(),
+  workMembers: z.array(z.uuid()).optional(),
+  workSample: text.optional(),
+  workClaims: z
+    .array(
+      z.object({ zone: text.min(1), work: text.min(1), stage: text.min(1) }),
+    )
+    .optional(),
   deductions: num.default("0"),
   waste: num.default("0"),
   payable: num.nullable().default(null),
@@ -83,7 +91,10 @@ export function derive(raw: unknown) {
     !x.ar.trim()
   )
     throw Error("Invalid quantity or payment evidence");
-  const supply = net.mul(new D(x.waste).plus(100)).div(100);
+  const supply = net
+    .add(x.supplyAddition ?? "0")
+    .mul(new D(x.waste).plus(100))
+    .div(100);
   const pending =
     x.calculatorId === "drawing" &&
     x.source !== "override" &&
@@ -207,6 +218,44 @@ const sourceKey = (x: NewEntry) =>
   x.calculatorId && x.recordId
     ? JSON.stringify([x.calculatorId, x.recordId])
     : null;
+// Compare only declared scope keys. A matching description or quantity is not an identity.
+export function assertWorkScopes(rows: readonly NewEntry[]) {
+  const claims = new Map<string, { sample: string; members: Set<string> }[]>(),
+    existing = new Set<string>();
+  const key = (...parts: string[]) =>
+    JSON.stringify(parts.map((s) => s.trim().normalize("NFKC").toLowerCase()));
+  for (const r of rows) {
+    if (r.workClaims || !r.elementId) continue;
+    for (const work of [r.libraryItemId, r.calculatorId])
+      if (work) existing.add(key(r.elementId, work));
+  }
+  for (const r of rows)
+    for (const c of r.workClaims ?? []) {
+      const k = key(c.zone, c.work, c.stage);
+      const sample = key(r.workSample ?? "");
+      const prior = claims.get(k) ?? [];
+      const members = new Set(r.workMembers ?? []);
+      const duplicate = prior.some(
+        (prev) =>
+          (!r.workSample ||
+            prev.sample === key("") ||
+            prev.sample === sample) &&
+          (!members.size ||
+            !prev.members.size ||
+            r.workMembers?.some((id) => prev.members.has(id))),
+      );
+      if (
+        duplicate ||
+        existing.has(key(c.zone, c.work)) ||
+        r.workMembers?.some((id) => existing.has(key(id, c.work)))
+      )
+        throw Error(
+          "نطاق العمل محجوز لبند آخر أو مشمول بسعر مركب. راجع المرجع والمكونات.",
+        );
+      prior.push({ sample, members });
+      claims.set(k, prior);
+    }
+}
 export function createBOQ(
   projectId = "workspace",
   storage?: Storage,
@@ -236,7 +285,7 @@ export function createBOQ(
   function validate(list: unknown[]) {
     const seen = new Set<string>(),
       allowed = new Set(categories().map((c) => c.id));
-    return list.map((raw) => {
+    const validated = list.map((raw) => {
       const x = derive(raw),
         k = sourceKey(x);
       if (!allowed.has(x.categoryId) || seen.has(x.id) || (k && seen.has(k)))
@@ -245,6 +294,8 @@ export function createBOQ(
       if (k) seen.add(k);
       return x;
     });
+    assertWorkScopes(validated);
+    return validated;
   }
   try {
     const data = storage?.getItem(key);
