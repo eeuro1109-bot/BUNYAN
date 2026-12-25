@@ -1,3 +1,5 @@
+import Related from "./Related.tsx";
+import { pages, type Page } from "./relatedCatalog.ts";
 import BrickEditor from "./BrickEditor.tsx";
 import { useState, useMemo, useRef } from "react";
 import { Layers, Plus } from "@bunyan/ui";
@@ -168,10 +170,20 @@ export default function Masonry({ entries, onAddItem, onRemove }: Props) {
         <button aria-pressed={tab === "block"} onClick={() => choose("block")}>
           حصر البلوك والثرمستون
         </button>
+        {Object.entries(pages).map(([key, title]) => (
+          <button
+            key={key}
+            aria-pressed={tab === key}
+            onClick={() => choose(key)}
+          >
+            {title}
+          </button>
+        ))}
         <button aria-pressed={!advanced} onClick={() => choose("quick")}>
           الحاسبة التقديرية والبنود الثمانية
         </button>
       </div>
+      {Object.hasOwn(pages, tab) && <Related page={tab as Page} />}
       <div hidden={tab !== "brick"}>
         <BrickEditor />
       </div>

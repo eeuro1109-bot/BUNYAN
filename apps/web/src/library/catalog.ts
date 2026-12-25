@@ -1,3 +1,4 @@
+import { relatedSeeds } from "../masonry/relatedCatalog.ts";
 import { families } from "../foundations/ancillaryCatalog.ts";
 import {
   divisions,
@@ -90,6 +91,7 @@ function seed(base: Base) {
     ["pile", pileItems, foundationCategory],
     ["temp-pile", pileItems, temporaryCategory],
     ...ancillarySeeds,
+    ...relatedSeeds,
   ] as const) {
     for (const [role, [ar, en, unit, n]] of Object.entries(entries)) {
       const id = prefix + "-" + role,
@@ -146,7 +148,7 @@ export function openCatalogue(scope: string) {
       if (
         a.kind === "item" &&
         a.data.origin === "library" &&
-        /^(shallow|pile|temp-pile|ancillary)-/.test(a.data.id) &&
+        /^(shallow|pile|temp-pile|ancillary|wallwork)-/.test(a.data.id) &&
         a.data.version > 1
       )
         revisions.push(a);

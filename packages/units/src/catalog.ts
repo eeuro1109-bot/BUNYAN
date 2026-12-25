@@ -181,6 +181,7 @@ const standard = {
   kW: unit("power", "Kilowatt", "كيلوواط", "kW", "ك و", 1000n),
   s: unit("time", "Second", "ثانية", "s", "ث"),
   min: unit("time", "Minute", "دقيقة", "min", "د", 60n),
+  d: unit("time", "Day", "يوم", "d", "يوم", 86400n),
   h: unit("time", "Hour", "ساعة", "h", "س", 3600n),
   "m3/s": unit(
     "volumeFlow",
@@ -243,6 +244,10 @@ export const units = Object.freeze({
   "boq.m3": contract(standard.m3, "Cubic metre", "متر مكعب", "m³", "م³"),
   "boq.kg": contract(standard.kg, "Kilogram", "كيلوغرام", "kg", "كغ"),
   "boq.t": contract(standard.t, "Tonne", "طن متري", "t", "طن"),
+  "boq.test": contract(standard.each, "Test", "فحص", "test", "فحص"),
+  "boq.sample": contract(standard.each, "Sample", "عينة", "sample", "عينة"),
+  "boq.pack": contract(standard.each, "Pack", "حزمة", "pack", "حزمة"),
+  "boq.pallet": contract(standard.each, "Pallet", "طبلية", "pallet", "طبلية"),
   "boq.trip": contract(standard.each, "Truck trip", "نقلة", "trip", "نقلة"),
   "boq.each": contract(standard.each, "Item", "عدد", "No.", "عدد"),
   "boq.ls": unit(

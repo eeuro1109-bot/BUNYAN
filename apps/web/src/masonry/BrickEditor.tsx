@@ -1,3 +1,4 @@
+import { wallBill, readSheets } from "./related.ts";
 import {
   BlockTables,
   BlockProduct,
@@ -39,7 +40,7 @@ import "./brick.css";
 type Options = readonly string[] | Record<string, string>;
 type Field = ReturnType<typeof fields>;
 type Table = Exclude<keyof Wall, "a" | "id">;
-function fields(data: Cells, patch: (change: Cells) => void) {
+export function fields(data: Cells, patch: (change: Cells) => void) {
   return (key: string, name: string, options?: Options) => {
     const value = data[key] ?? "",
       change = (s: string) => patch({ [key]: s });
@@ -311,6 +312,24 @@ function Editor({ storage, block }: { storage: string; block: boolean }) {
     edit({ ...w, a: data });
   }
   const f = fields(a, patch);
+  const scope = JSON.stringify([boq.storageScope, boq.projectId, boq.user]);
+  const relatedRaw = (() => {
+    try {
+      return localStorage.getItem("bunyan.wallwork.v1:" + scope);
+    } catch {
+      return null;
+    }
+  })();
+  const combined = useMemo(() => {
+    if (!q) return null;
+    try {
+      return { entry: wallBill(w, q.entry, readSheets(scope)) };
+    } catch (e) {
+      return {
+        error: e instanceof Error ? e.message : "تعذر قراءة الأعمال المرتبطة",
+      };
+    }
+  }, [w, q, scope, relatedRaw]);
   function table(
     name: Table,
     button: string,
@@ -472,7 +491,15 @@ function Editor({ storage, block }: { storage: string; block: boolean }) {
       }
       persist([...saved.filter((x) => x.id !== w.id), w]);
       if (post) {
-        boq.addBOQItem(q.entry);
+        boq.addBOQItem(
+          wallBill(
+            w,
+            q.entry,
+            readSheets(
+              JSON.stringify([boq.storageScope, boq.projectId, boq.user]),
+            ),
+          ),
+        );
         approve(false);
       }
       tell(
@@ -974,7 +1001,11 @@ function Editor({ storage, block }: { storage: string; block: boolean }) {
               </div>
             )}
             {q.blockResult && <BlockResults data={q.blockResult} />}
-            {q.items.map((m, i) => (
+            {combined?.error && <p role="alert">{combined.error}</p>}
+            {combined?.entry && combined.entry.ar !== q.entry.ar && (
+              <p>نطاق الترحيل · {combined.entry.ar}</p>
+            )}
+            {(combined?.entry?.materials ?? q.items).map((m, i) => (
               <p key={i}>
                 {m.name} {m.variant} · صافي {fmt(new D(m.netQuantity))} · تجهيز{" "}
                 {fmt(new D(m.supplyQuantity!))} {units[m.unit].symbol.ar}
@@ -985,11 +1016,13 @@ function Editor({ storage, block }: { storage: string; block: boolean }) {
             ))}
             <details>
               <summary>المعادلات وخطوات الحصر</summary>
-              {q.trace.map((s, i) => (
-                <p dir="auto" key={i}>
-                  {s}
-                </p>
-              ))}
+              {(combined?.entry?.formula?.split("\n") ?? q.trace).map(
+                (s, i) => (
+                  <p dir="auto" key={i}>
+                    {s}
+                  </p>
+                ),
+              )}
             </details>
           </>
         ) : (
