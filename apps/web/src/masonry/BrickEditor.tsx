@@ -1,3 +1,10 @@
+import {
+  BlockTables,
+  BlockProduct,
+  JointFields,
+  BlockResults,
+} from "./BlockFields.tsx";
+import { types, systems, specials, mortars } from "./block.ts";
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { units } from "@bunyan/units";
 import { masonryWorks } from "@bunyan/boq-library";
@@ -239,15 +246,21 @@ function Sketch({ wall, q }: { wall: Wall; q: ReturnType<typeof takeoff> }) {
     </div>
   );
 }
-export default function BrickEditor() {
+export default function BrickEditor({ block = false }: { block?: boolean }) {
   const key =
-    "bunyan.brickwork.v1:" +
+    (block ? "bunyan.blockwork.v1:" : "bunyan.brickwork.v1:") +
     JSON.stringify([boq.storageScope, boq.projectId, boq.user]);
-  return <Editor key={key} storage={key} />;
+  return <Editor key={key} storage={key} block={block} />;
 }
-function Editor({ storage }: { storage: string }) {
+function Editor({ storage, block }: { storage: string; block: boolean }) {
+  function create() {
+    const w = fresh();
+    if (block)
+      Object.assign(w.a, { kind: "block", measure: "m2", method: "face" });
+    return w;
+  }
   useSyncExternalStore(boq.subscribe, boq.revision);
-  const [w, set] = useState(fresh),
+  const [w, set] = useState(create),
     [saved, store] = useState(() => load(storage)),
     [msg, tell] = useState(""),
     [approved, approve] = useState(false),
@@ -261,18 +274,19 @@ function Editor({ storage }: { storage: string }) {
     ...Object.fromEntries(
       masonryWorks.items
         .filter((i) =>
-          [
-            "clay-bearing",
-            "clay-partition",
-            "facing-brick",
-            "hollow-clay",
-          ].includes(i.id),
+          (block
+            ? ["concrete-block", "aac", "hollow-clay"]
+            : ["clay-bearing", "clay-partition", "facing-brick", "hollow-clay"]
+          ).includes(i.id),
         )
         .map((i) => [i.id, i.arabicName]),
     ),
     ...Object.fromEntries(defs.map((i) => [i.id, i.name.ar])),
     custom: "فقرة مخصصة",
   };
+  const glue =
+    block && ["contactGlue", "adhesive"].includes(a.mortarMode ?? "");
+  const premix = glue || a.mortarMode === "dry" || a.mortarMode === "none";
   const result = useMemo(() => preview(w), [w]),
     q = result.q;
   function edit(next: Wall) {
@@ -284,6 +298,8 @@ function Editor({ storage }: { storage: string }) {
     const data = { ...a, ...p };
     if ("unit" in p && !p.unit) return;
     if (p.mortar === "جاهزة") data.basis = "ready";
+    if (block && p.item === "aac") data.brick = "ثرمستون AAC";
+    if (block && p.item === "hollow-clay") data.brick = "طيني مجوف";
     if ("item" in p) {
       const entry = defs.find((i) => i.id === p.item),
         model = masonryWorks.items.find((i) => i.id === p.item);
@@ -373,10 +389,10 @@ function Editor({ storage }: { storage: string }) {
       check(q && saved, "أكمل الحصر");
       check(
         a.code?.trim() && a.item && a.application && a.brick,
-        "أدخل الرمز والفقرة ونوع الجدار والطابوق",
+        "أدخل الرمز والفقرة ونوع الجدار والوحدة البنائية",
       );
       check(a.item !== "custom" || a.description?.trim(), "صف الفقرة المخصصة");
-      check(a.brick !== "مخصص" || a.custom?.trim(), "صف نوع الطابوق");
+      check(a.brick !== "مخصص" || a.custom?.trim(), "صف الوحدة البنائية");
       const model = masonryWorks.items.find((i) => i.id === a.item);
       const item = defs.find((i) => i.id === a.item);
       check(a.item === "custom" || item || model, "تعريف الفقرة غير متوفر");
@@ -412,10 +428,31 @@ function Editor({ storage }: { storage: string }) {
         ),
         "هذا التقاطع مخصوم في جدار آخر",
       );
+      if (block && a.item === "aac")
+        check(a.brick === "ثرمستون AAC", "طابق المنتج مع فقرة الثرمستون");
+      if (block && a.item === "hollow-clay")
+        check(a.brick === "طيني مجوف", "طابق المنتج مع فقرة البلوك الطيني");
+      if (block && a.item === "concrete-block")
+        check(
+          !["طيني مجوف", "زجاجي", "جبسي", "ثرمستون AAC", "ICF"].includes(
+            a.brick ?? "",
+          ),
+          "اختر فقرة المنتج المطابقة أو فقرة مخصصة",
+        );
+      if (post && block && a.method !== "none" && a.action !== "إزالة") {
+        check(
+          a.production && a.productSource?.trim(),
+          "حدد طريقة تجهيز البلوك وسند المنتج",
+        );
+        if (a.mortarMode === "dry")
+          check(a.dryDetail?.trim(), "وثّق نظام البناء الجاف");
+        if (a.brick === "ICF")
+          check(a.production === "buy", "افصل قوالب ICF عن الخرسانة");
+      }
       if (post) {
         check(
           a.action === "إزالة" || a.method === "none" || a.bond,
-          "حدد الرباط قبل ترحيل عدد الطابوق",
+          "حدد الرباط قبل ترحيل عدد الوحدات",
         );
         check(q.g.net.gt(0), "لا توجد كمية صافية للترحيل");
         check(
@@ -454,7 +491,7 @@ function Editor({ storage }: { storage: string }) {
       <section className="card">
         <header>
           <h3>بيانات الجدار</h3>
-          <button onClick={() => edit(fresh())}>جدار جديد</button>
+          <button onClick={() => edit(create())}>جدار جديد</button>
           <a href="#/boq">جدول الكميات</a>
         </header>
         <div className="ccGrid">
@@ -465,15 +502,24 @@ function Editor({ storage }: { storage: string }) {
           {f("floor", "الطابق")}
           {f("zone", "المنطقة")}
           {f("axes", "المحاور")}
-          {f("application", "الاستخدام", applications)}
+          {f(
+            "application",
+            "الاستخدام",
+            block ? [...applications, ...systems] : applications,
+          )}
           {f("action", "العملية", [
             "بناء",
             "إضافة وترميم",
             "إزالة",
             "إعادة بناء",
           ])}
-          {f("brick", "نوع الطابوق", brickTypes)}
-          {a.brick === "مخصص" && f("custom", "اسم الطابوق")}
+          {f(
+            "brick",
+            block ? "نوع البلوك" : "نوع الطابوق",
+            block ? types : brickTypes,
+          )}
+          {a.brick === "مخصص" &&
+            f("custom", block ? "اسم البلوك" : "اسم الطابوق")}
           {f("origin", "المصدر", ["محلي", "مستورد", "مسترد"])}
           {f("grade", "الصنف والمادة")}
           {f("spec", "المواصفة")}
@@ -617,7 +663,7 @@ function Editor({ storage }: { storage: string }) {
           <section className="card">
             <h3>الرباط والقطع</h3>
             <div className="ccGrid">
-              {f("method", "حصر الطابوق", {
+              {f("method", block ? "حصر البلوك" : "حصر الطابوق", {
                 none: "كميات هندسية فقط",
                 volume: "تقدير حجمي",
                 face: "تقدير سطحي لكل طبقة",
@@ -627,7 +673,7 @@ function Editor({ storage }: { storage: string }) {
               {a.method !== "none" && (
                 <>
                   {f("bond", "الرباط", bonds)}
-                  {f("bl", "طول الطابوقة")}
+                  {f("bl", block ? "الطول الفعلي للبلوكة" : "طول الطابوقة")}
                   {f("bw", "عرضها")}
                   {f("bh", "ارتفاعها")}
                   {f("head", "الفاصل الرأسي")}
@@ -645,9 +691,17 @@ function Editor({ storage }: { storage: string }) {
                         yes: "مسموح",
                         no: "غير مسموح",
                       })}
-                  {f("breakage", "كسر وهدر الطابوق %")}
-                  {f("pack", "طابوقة كاملة / طبلية")}
-                  {f("mass", "وزن الطابوقة كغم")}
+                  {f(
+                    "breakage",
+                    block
+                      ? "كسر النقل والتنفيذ المجمع %"
+                      : "كسر وهدر الطابوق %",
+                  )}
+                  {f(
+                    "pack",
+                    block ? "بلوكة كاملة / حزمة" : "طابوقة كاملة / طبلية",
+                  )}
+                  {f("mass", block ? "وزن البلوكة كغم" : "وزن الطابوقة كغم")}
                 </>
               )}
             </div>
@@ -674,7 +728,13 @@ function Editor({ storage }: { storage: string }) {
                       {field("special", "قطع خاصة")}
                       {!!r.special && !/^[٠۰0]+$/.test(r.special) && (
                         <>
-                          {field("specialName", "نوع القطعة")}
+                          {field(
+                            "specialName",
+                            "نوع القطعة",
+                            block ? specials : undefined,
+                          )}
+                          {block &&
+                            field("specialMass", "وزن القطعة الخاصة كغم")}
                           {field("specialLength", "طولها")}
                           {field("specialWidth", "عرضها")}
                           {field("specialHeight", "ارتفاعها")}
@@ -686,25 +746,50 @@ function Editor({ storage }: { storage: string }) {
               </>
             )}
           </section>
+          {block && <BlockProduct w={w} f={f} />}
           <section className="card">
             <h3>مونة البناء</h3>
             <div className="ccGrid">
               {f("mortarMode", "حصر المونة", {
                 none: "غير مطلوب",
                 direct: "حجم رطب مقاس",
-                gap: "فرق الحجم الخارجي",
+                ...(block
+                  ? {
+                      contact: "هندسة التلامس",
+                      adhesive: "لاصق حسب المساحة",
+                      contactGlue: "لاصق من الفواصل والكثافة",
+                      dry: "بناء جاف",
+                    }
+                  : { gap: "فرق الحجم الخارجي" }),
               })}
-              {a.mortarMode !== "none" && (
+              {block &&
+                a.mortarMode === "dry" &&
+                f("dryDetail", "سند النظام الجاف")}
+              {block && <JointFields a={a} f={f} />}
+              {glue && (
                 <>
-                  {f("mortar", "النوع", mortarTypes)}
-                  {a.mortarMode === "direct" ? (
-                    f("wet", "الحجم الرطب الإجمالي م³")
-                  ) : (
-                    <>
-                      {f("voids", "فراغات بناء غير مملوءة م³ دون ثقوب الطابوق")}
-                      {f("coverage", "ملء الفواصل الفعلي %")}
-                    </>
+                  {f("recipe", "مرجع اللاصق ومعدل الاستهلاك")}
+                  {f("mortarWaste", "هدر اللاصق %")}
+                </>
+              )}
+              {!premix && (
+                <>
+                  {f(
+                    "mortar",
+                    "النوع",
+                    block ? [...mortarTypes, ...mortars] : mortarTypes,
                   )}
+                  {a.mortarMode === "direct"
+                    ? f("wet", "الحجم الرطب الإجمالي م³")
+                    : !block && (
+                        <>
+                          {f(
+                            "voids",
+                            "فراغات بناء غير مملوءة م³ دون ثقوب الطابوق",
+                          )}
+                          {f("coverage", "ملء الفواصل الفعلي %")}
+                        </>
+                      )}
                   {f("mortarWaste", "هدر المونة %")}
                   {f(
                     "basis",
@@ -724,40 +809,46 @@ function Editor({ storage }: { storage: string }) {
                 </>
               )}
             </div>
-            {a.mortarMode !== "none" &&
-              ["volume", "mass"].includes(a.basis ?? "") && (
-                <>
-                  <p>
-                    اكتب إسمنت أو رمل أو جير أو ماء أو اسم الإضافة. تدخل الجرعات
-                    لكل م³ رطب مستقلة عن مجموع الأجزاء.
-                  </p>
-                  {table(
-                    "mix",
-                    "مكوّن",
-                    () => ({ basis: "part" }),
-                    (field) => (
-                      <>
-                        {field("name", "المكوّن")}
-                        {field("grade", "الدرجة")}
-                        {field("spec", "المواصفة")}
-                        {field("basis", "الأساس", {
-                          part: "جزء جاف",
-                          kg: "كغم/م³ رطب",
-                          volume: "م³/م³ رطب",
-                        })}
-                        {field("ratio", "الأجزاء أو الجرعة")}
-                        {field("density", "كثافة حجمية كغم/م³")}
-                        {field("bag", "وزن الكيس كغم")}
-                      </>
-                    ),
-                  )}
-                </>
-              )}
+            {!premix && ["volume", "mass"].includes(a.basis ?? "") && (
+              <>
+                <p>
+                  اكتب إسمنت أو رمل أو جير أو ماء أو اسم الإضافة. تدخل الجرعات
+                  لكل م³ رطب مستقلة عن مجموع الأجزاء.
+                </p>
+                {table(
+                  "mix",
+                  "مكوّن",
+                  () => ({ basis: "part" }),
+                  (field) => (
+                    <>
+                      {field("name", "المكوّن")}
+                      {field("grade", "الدرجة")}
+                      {field("spec", "المواصفة")}
+                      {field("basis", "الأساس", {
+                        part: "جزء جاف",
+                        kg: "كغم/م³ رطب",
+                        volume: "م³/م³ رطب",
+                      })}
+                      {field("ratio", "الأجزاء أو الجرعة")}
+                      {field("density", "كثافة حجمية كغم/م³")}
+                      {field("bag", "وزن الكيس كغم")}
+                    </>
+                  ),
+                )}
+              </>
+            )}
           </section>
         </>
       )}
+      {block && active && <BlockTables table={table} w={w} f={f} />}
       <section className="card">
         <h3>المواد والنقل والإنتاج</h3>
+        {block && (
+          <p>
+            أدخل هنا روابط الهيكل والمباعدات والوصلات الميكانيكية وقطاعات الزجاج
+            وملحقات ICF المستقلة فقط.
+          </p>
+        )}
         {table(
           "extras",
           "مادة ربط أو تنظيف أو معالجة أو حماية",
@@ -776,7 +867,7 @@ function Editor({ storage }: { storage: string }) {
           ),
         )}
         <div className="ccGrid">
-          {f("transport", "الوزن الكلي للنقل كغم بدل وزن الطابوق الكامل")}
+          {f("transport", "الوزن الكلي للنقل كغم بدل وزن الوحدات الكاملة")}
           {f("payload", "حمولة المركبة كغم")}
           {f("output", "وحدات القياس في ساعة عمل")}
           {f("outputSource", "مصدر الإنتاجية")}
@@ -813,7 +904,9 @@ function Editor({ storage }: { storage: string }) {
                 "طبليات الكامل": q.bricks?.pallets,
                 "مونة رطبة م³": q.wet,
                 "مونة جافة م³": q.dry,
-                "وزن الطابوق الكامل كغم": q.kg,
+                "وزن الوحدات الكاملة كغم": q.kg,
+                "اللاصق كغم": q.adhesive,
+                "وزن البلوك والقطع الخاصة كغم": q.shipped,
                 حمولات: q.trips,
                 "ساعات العمل": q.hours,
                 ["تجهيز العمل " + (a.measure === "m2" ? "م²" : "م³")]: q.supply,
@@ -880,6 +973,7 @@ function Editor({ storage }: { storage: string }) {
                 </table>
               </div>
             )}
+            {q.blockResult && <BlockResults data={q.blockResult} />}
             {q.items.map((m, i) => (
               <p key={i}>
                 {m.name} {m.variant} · صافي {fmt(new D(m.netQuantity))} · تجهيز{" "}
@@ -936,7 +1030,7 @@ function Editor({ storage }: { storage: string }) {
           <select value={group} onChange={(e) => by(e.target.value)}>
             <option value="floor">الطابق</option>
             <option value="zone">المنطقة</option>
-            <option value="brick">الطابوق</option>
+            <option value="brick">{block ? "البلوك" : "الطابوق"}</option>
             <option value="application">نوع الجدار</option>
             <option value="action">نوع العمل</option>
           </select>
@@ -991,7 +1085,7 @@ function Editor({ storage }: { storage: string }) {
                         )
                       ) {
                         persist(saved!.filter((x) => x.id !== wall.id));
-                        if (wall.id === w.id) edit(fresh());
+                        if (wall.id === w.id) edit(create());
                       }
                     })
                   }

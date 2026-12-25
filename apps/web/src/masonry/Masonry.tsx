@@ -64,7 +64,8 @@ function Summary({ entries }: { entries: MasonryEntry[] }) {
   );
 }
 export default function Masonry({ entries, onAddItem, onRemove }: Props) {
-  const [advanced, choose] = useState(true);
+  const [tab, choose] = useState("brick");
+  const advanced = tab !== "quick";
   const [draft, set] = useState(() => start(items[0]));
   const [editing, edit] = useState("");
   const [notice, notify] = useState("");
@@ -153,7 +154,7 @@ export default function Masonry({ entries, onAddItem, onRemove }: Props) {
         </div>
         <button
           onClick={() => {
-            choose(false);
+            choose("quick");
             requestAnimationFrame(() => summary.current?.scrollIntoView());
           }}
         >
@@ -161,15 +162,21 @@ export default function Masonry({ entries, onAddItem, onRemove }: Props) {
         </button>
       </header>
       <div className="ccRow">
-        <button aria-pressed={advanced} onClick={() => choose(true)}>
+        <button aria-pressed={tab === "brick"} onClick={() => choose("brick")}>
           حصر الطابوق التفصيلي
         </button>
-        <button aria-pressed={!advanced} onClick={() => choose(false)}>
+        <button aria-pressed={tab === "block"} onClick={() => choose("block")}>
+          حصر البلوك والثرمستون
+        </button>
+        <button aria-pressed={!advanced} onClick={() => choose("quick")}>
           الحاسبة التقديرية والبنود الثمانية
         </button>
       </div>
-      <div hidden={!advanced}>
+      <div hidden={tab !== "brick"}>
         <BrickEditor />
+      </div>
+      <div hidden={tab !== "block"}>
+        <BrickEditor block />
       </div>
       <p hidden={advanced}>
         المعاملات والسماكات في هذا الوضع تقديرية وتحتاج إلى مراجعة. استخدم الحصر

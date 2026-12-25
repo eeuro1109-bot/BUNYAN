@@ -117,6 +117,9 @@ export const schema = z.object({
   courses: data.array(),
   mix: data.array(),
   extras: data.array(),
+  fills: data.array().default([]),
+  bars: data.array().default([]),
+  insulation: data.array().default([]),
 });
 export type Wall = z.infer<typeof schema>;
 export type Cells = Wall["a"];
@@ -136,6 +139,9 @@ export const fresh = (): Wall => ({
   courses: [],
   mix: [],
   extras: [],
+  fills: [],
+  bars: [],
+  insulation: [],
 });
 export const shapes: Record<string, string> = {
   wall: "مستطيل / عمود / كتف",

@@ -1,3 +1,4 @@
+import { blockMass, blockTakeoff, joints } from "./block.ts";
 import { D, sum, type Num } from "@bunyan/clearing";
 import { masonryWorks } from "@bunyan/boq-library";
 import { units, type UnitId } from "@bunyan/units";
@@ -290,11 +291,14 @@ function layout(w: Wall, g: ReturnType<typeof geometry>) {
   const supply = base.mul(rate(a.breakage)).ceil(),
     specialSupply = special.mul(rate(a.breakage)).ceil();
   const pallets = a.pack ? supply.div(integer(a.pack)).ceil() : null;
-  const weight = a.mass
-    ? positive(a.mass)
-    : a.density
-      ? positive(a.density).mul(solid)
-      : null;
+  const weight =
+    a.kind === "block"
+      ? blockMass(a)
+      : a.mass
+        ? positive(a.mass)
+        : a.density
+          ? positive(a.density).mul(solid)
+          : null;
   steps.push(
     "التجهيز = ⌈" + fmt(base) + " × " + rate(a.breakage) + "⌉ = " + supply,
   );
@@ -334,7 +338,15 @@ export function takeoff(w: Wall) {
     bricks = layout(w, g);
   const items: Material[] = [],
     notes: string[] = [];
-  const spec = [a.spec, a.strength, a.absorption, a.origin, a.density]
+  const spec = [
+    a.spec,
+    a.strength,
+    a.absorption,
+    a.origin,
+    a.density,
+    a.productSource,
+    a.system,
+  ]
     .filter(Boolean)
     .join(" · ");
   const material = (
@@ -364,14 +376,21 @@ export function takeoff(w: Wall) {
       wastePercentage: value(optional(waste)),
     });
   };
-  const title = a.brick === "مخصص" ? a.custom : a.brick;
+  const block = a.kind === "block" && a.action !== "إزالة";
+  const rawTitle = a.brick === "مخصص" ? a.custom : a.brick;
+  const title = a.kind === "block" && rawTitle ? "بلوك " + rawTitle : rawTitle;
+  if (block && ["contact", "contactGlue"].includes(a.mortarMode ?? ""))
+    check(bricks, "أدخل أبعاد الوحدة والفواصل باختيار حصر الوحدات");
+  if (block && a.application === "ساند")
+    check(a.design?.trim(), "أدخل مرجع التصميم المعتمد للجدار الساند");
   for (const k of ["strength", "density", "mass"]) if (a[k]) positive(a[k]);
   if (a.absorption) optional(a.absorption);
+  let specialKg: Num | null = zero();
   if (bricks) {
     check(title?.trim(), "حدد نوع الطابوق");
     const L = metric(a.unit);
     const size = [a.bl, a.bw, a.bh].map((s) => L(s).toFixed()).join("×") + " m";
-    if (bricks.equivalent.gt(0))
+    if (bricks.equivalent.gt(0) && !(block && a.production === "make"))
       material(
         title!,
         "each",
@@ -384,6 +403,7 @@ export function takeoff(w: Wall) {
       );
     if (bricks.special.gt(0)) {
       const specials = new Map<string, Num>();
+      const masses = new Map<string, Num>();
       for (const c of w.courses.filter((c) => optional(c.special).gt(0))) {
         const key = [
           c.specialName,
@@ -391,6 +411,17 @@ export function takeoff(w: Wall) {
             L(x).toFixed(),
           ),
         ].join(" · ");
+        if (block) {
+          check(c.specialName?.trim(), "حدّد نوع القطعة الخاصة");
+          if (c.specialMass) {
+            const unitMass = positive(c.specialMass);
+            check(
+              !masses.has(key) || masses.get(key)!.eq(unitMass),
+              "تعارض وزن القطع الخاصة المتطابقة",
+            );
+            masses.set(key, unitMass);
+          }
+        }
         specials.set(
           key,
           (specials.get(key) ?? zero()).add(
@@ -400,7 +431,12 @@ export function takeoff(w: Wall) {
           ),
         );
       }
-      for (const [k, q] of specials)
+      for (const [k, q] of specials) {
+        const mass = masses.get(k);
+        specialKg =
+          specialKg && mass
+            ? specialKg.add(mass.mul(q.mul(rate(a.breakage)).ceil()))
+            : null;
         material(
           title + " · خاصة",
           "each",
@@ -411,6 +447,7 @@ export function takeoff(w: Wall) {
           spec,
           a.breakage,
         );
+      }
       bricks.specialSupply = sum(
         items
           .filter((m) => m.name.endsWith("· خاصة"))
@@ -445,13 +482,54 @@ export function takeoff(w: Wall) {
     );
   let wet: Num | null = null,
     dry: Num | null = null;
-  if (a.action !== "إزالة" && a.mortarMode !== "none") {
+  const blockResult = block
+    ? blockTakeoff(
+        w,
+        g.volume,
+        bricks?.equivalent ?? null,
+        bricks?.supply ?? null,
+        material,
+        trace,
+        notes,
+      )
+    : null;
+  let adhesive: Num | null = null;
+  const adhesiveMode =
+    block && ["adhesive", "contactGlue"].includes(a.mortarMode ?? "");
+  if (adhesiveMode) {
+    check(a.recipe?.trim(), "أدخل مصدر استهلاك اللاصق أو كثافته");
+    if (a.mortarMode === "adhesive") {
+      const area = a.glueArea ? positive(a.glueArea) : g.area;
+      check(area, "أدخل مساحة اللصق الفعلية");
+      adhesive = area.mul(positive(a.glueRate));
+      trace.push("لاصق = " + fmt(area) + " m² × " + a.glueRate + " kg/m²");
+    } else {
+      wet = joints(a, trace);
+      adhesive = wet.mul(positive(a.glueDensity));
+      trace.push("لاصق = " + fmt(wet) + " m³ × " + a.glueDensity + " kg/m³");
+    }
+    material(
+      "لاصق البلوك",
+      "kg",
+      adhesive,
+      adhesive.mul(rate(a.mortarWaste)),
+      "",
+      a.recipe,
+      a.spec,
+      a.mortarWaste,
+    );
+  } else if (
+    a.action !== "إزالة" &&
+    a.mortarMode !== "none" &&
+    a.mortarMode !== "dry"
+  ) {
     check(a.mortar, "حدد المونة");
     check(
       a.mortar !== "جاهزة" || a.basis === "ready",
       "اختر توريد المونة الجاهزة فقط",
     );
-    if (a.mortarMode === "direct") wet = positive(a.wet);
+    if (block && a.mortarMode === "contact") wet = joints(a, trace);
+    else if (a.mortarMode === "direct") wet = positive(a.wet);
     else {
       check(bricks, "حساب فرق الحجم يتطلب أبعاد الطابوق وعدده");
       const voids = optional(a.voids);
@@ -547,6 +625,11 @@ export function takeoff(w: Wall) {
       }
     }
   }
+  if (blockResult)
+    check(
+      blockResult.fillVolume.add(wet ?? 0).lte(g.volume),
+      "مجموع الملء والمونة يتجاوز حجم الجدار",
+    );
   for (const m of w.extras) {
     check(
       m.unit && Object.hasOwn(units, m.unit) && m.name?.trim(),
@@ -587,13 +670,17 @@ export function takeoff(w: Wall) {
   const hours = a.output ? g.net.div(positive(a.output)) : null;
   if (a.equipment) optional(a.equipment);
   const kg = bricks?.weight ? bricks.supply.mul(bricks.weight) : null;
-  const haul = a.transport ? positive(a.transport) : kg;
+  const shipped =
+    block && bricks && specialKg && (kg || bricks.supply.isZero())
+      ? specialKg.add(kg ?? 0)
+      : null;
+  const haul = a.transport ? positive(a.transport) : block ? shipped : kg;
   const trips = a.payload
     ? haul
       ? haul.div(positive(a.payload)).ceil()
       : null
     : null;
-  if (kg && !a.transport && a.payload)
+  if (!block && kg && !a.transport && a.payload)
     notes.push(
       "نقل الطابوق الكامل فقط. أدخل وزن الحمولة الإجمالي لشمول القطع الخاصة وباقي المواد.",
     );
@@ -605,7 +692,7 @@ export function takeoff(w: Wall) {
     trace.push(
       "النقل = ⌈" + fmt(haul) + " / " + a.payload + "⌉ = " + fmt(trips),
     );
-  if (a.payload) check(trips, "أدخل كتلة النقل أو وزن الطابوقة");
+  if (a.payload) check(trips, "أدخل وزن النقل أو أوزان الوحدات والقطع الخاصة");
   if (a.output) check(a.outputSource?.trim(), "وثّق معدل الإنتاج");
   trace.push(
     "Q = " +
@@ -680,12 +767,24 @@ export function takeoff(w: Wall) {
     method: a.measurement,
     inputs: JSON.stringify(w),
     materials: items,
-    snapshot: JSON.stringify({ supply, wet, dry, kg, hours, trips }),
+    snapshot: JSON.stringify({
+      supply,
+      wet,
+      dry,
+      kg,
+      hours,
+      trips,
+      blockResult,
+      adhesive,
+    }),
     status: ref ? "review" : "unavailable",
     reference: ref,
   };
   return {
     g,
+    blockResult,
+    shipped,
+    adhesive,
     trace,
     notes,
     items,
