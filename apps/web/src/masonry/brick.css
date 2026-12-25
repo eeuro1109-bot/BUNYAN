@@ -1,0 +1,101 @@
+.bw {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.bw .card {
+  min-width: 0;
+  padding: clamp(0.75rem, 2vw, 1.4rem);
+  overflow-wrap: anywhere;
+}
+.bw :is(header, .ccRow) {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.bw .ccGrid,
+.bwStats,
+.bwDraw {
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  margin-block: 0.85rem;
+}
+.bw label {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.bw label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  margin-block: 0.85rem;
+}
+.bw :is(select, input:not([type="checkbox"]), textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  padding: 0.55rem;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: 0.55rem;
+}
+.bw option {
+  background: Canvas;
+  color: CanvasText;
+}
+.bw summary {
+  cursor: pointer;
+  font-weight: bold;
+  padding-block: 0.6rem;
+}
+.bwTable {
+  max-width: 100%;
+  overflow: auto;
+  margin: 0.75rem 0;
+}
+.bwTable table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.bwTable :is(td, th) {
+  padding: 0.55rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+.bwTable td:has(.ccGrid) {
+  width: 100%;
+}
+.bwStats > div,
+.bwDraw svg {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  border-radius: 0.7rem;
+}
+.bwStats > div {
+  padding: 0.9rem;
+}
+.bwStats strong {
+  display: block;
+  font-size: 1.32rem;
+  font-variant-numeric: tabular-nums;
+}
+.bwDraw svg {
+  width: 100%;
+  max-height: 14rem;
+  fill: currentColor;
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .bwTable tr:has(.ccGrid) {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  .bwTable td:has(.ccGrid) {
+    grid-column: 1/-1;
+    grid-row: 2;
+    box-sizing: border-box;
+  }
+}

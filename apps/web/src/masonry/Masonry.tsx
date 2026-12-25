@@ -1,3 +1,4 @@
+import BrickEditor from "./BrickEditor.tsx";
 import { useState, useMemo, useRef } from "react";
 import { Layers, Plus } from "@bunyan/ui";
 import { masonryWorks } from "@bunyan/boq-library";
@@ -63,6 +64,7 @@ function Summary({ entries }: { entries: MasonryEntry[] }) {
   );
 }
 export default function Masonry({ entries, onAddItem, onRemove }: Props) {
+  const [advanced, choose] = useState(true);
   const [draft, set] = useState(() => start(items[0]));
   const [editing, edit] = useState("");
   const [notice, notify] = useState("");
@@ -149,11 +151,34 @@ export default function Masonry({ entries, onAddItem, onRemove }: Props) {
           <small>حساب الكميات / القسم 06</small>
           <h2>أعمال البناء بالطابوق والكتل البنائية</h2>
         </div>
-        <button onClick={() => summary.current?.scrollIntoView()}>
-          ملخص القسم ({entries.length}) ↓
+        <button
+          onClick={() => {
+            choose(false);
+            requestAnimationFrame(() => summary.current?.scrollIntoView());
+          }}
+        >
+          ملخص الحاسبة التقديرية ({entries.length}) ↓
         </button>
       </header>
-      <div className="ccLayout">
+      <div className="ccRow">
+        <button aria-pressed={advanced} onClick={() => choose(true)}>
+          حصر الطابوق التفصيلي
+        </button>
+        <button aria-pressed={!advanced} onClick={() => choose(false)}>
+          الحاسبة التقديرية والبنود الثمانية
+        </button>
+      </div>
+      <div hidden={!advanced}>
+        <BrickEditor />
+      </div>
+      <p hidden={advanced}>
+        المعاملات والسماكات في هذا الوضع تقديرية وتحتاج إلى مراجعة. استخدم الحصر
+        التفصيلي للمقاسات والخلطات الفعلية.
+      </p>
+      <div
+        className="ccLayout"
+        style={advanced ? { display: "none" } : undefined}
+      >
         <nav className="card" aria-label="بنود البناء">
           {items.map((x) => (
             <button
@@ -390,7 +415,11 @@ export default function Masonry({ entries, onAddItem, onRemove }: Props) {
           )}
         </section>
       </div>
-      <section className="card" ref={summary}>
+      <section
+        className="card"
+        ref={summary}
+        style={advanced ? { display: "none" } : undefined}
+      >
         <h3>ملخص أعمال البناء ({entries.length})</h3>
         <small>محلي حتى إعادة تحميل الصفحة · المواد تشمل الهدر</small>
         {entries.length ? (
